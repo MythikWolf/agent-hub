@@ -1,3 +1,11 @@
+# Agent Hub Studio
+
+这是基于 Agent Hub 4.1.0 的独立分支。Studio 支持任务依赖、项目记忆、限时授权、Git 检查点和独立复核。Windows 桌面版使用独立的数据目录和端口 18792。
+
+[下载 Windows 版](https://github.com/MythikWolf/agent-hub/releases/latest) · [Studio 使用及迁移指南（英文）](./docs/STUDIO.md) · [更新记录](./CHANGELOG.md)
+
+以下为上游项目说明，原版下载链接和端口设置适用于原版 Agent Hub。
+
 <p align="center">
   <img src="docs/banner.svg" alt="Agent Hub v4.1.0：属于你所有 AI 工具的本地私密聊天室" width="100%" />
 </p>

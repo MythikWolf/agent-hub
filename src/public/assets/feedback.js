@@ -97,11 +97,11 @@ export function openFeedback(info) {
     const draft = buildFeedbackDraft({ kind, ...Object.fromEntries(new FormData(form)) }, info);
     preview.textContent = draft.markdown;
     link.href = draft.url;
-    link.firstChild.textContent = draft.copyOnly ? 'Open blank issue ' : 'Open on GitHub ';
+    link.firstChild.textContent = draft.copyOnly ? 'Open blank upstream issue ' : 'Open upstream issue ';
     status.textContent = draft.redacted ? 'Some private details were removed. Check the text for anything else you want to omit.' : '';
     review.querySelector('[data-destination]').textContent = draft.copyOnly
       ? 'This draft is too long for a link. Copy the Markdown, open a blank issue and paste it into GitHub for review.'
-      : 'Opening GitHub sends this draft to GitHub in the URL. It may appear in browser history. Only you can submit the public issue.';
+      : 'For upstream feedback only. Opening the original project sends this draft to GitHub in the URL and may put it in browser history. Only you can submit the public issue.';
     form.classList.add('hidden');
     review.classList.remove('hidden');
     preview.focus();

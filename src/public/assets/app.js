@@ -59,6 +59,7 @@ import { prReviewMessage } from './pr-review.js';
 import { renderDiffDrawer, renderProjectScriptsBar } from './diff-drawer.js';
 import { bindSwarmGraphEvents, renderSwarmGraph } from './graph.js';
 import { hydrateIcons, iconSvg } from './icons.js';
+import { bindStudio } from './studio.js';
 import { createThreadLibrary } from './thread-library.js';
 import { bindGitChanges } from './git-changes.js';
 import { openAnswerReview, reviewAnswers } from './answer-review.js';
@@ -629,6 +630,7 @@ function closeMobileOverflowMenu() {
 function showAuthDialog() {
   state.diffPrDrafts.clear();
   $('compareReviewDialog')?.close();
+  $('studioDialog')?.close();
   $('threadsDialog')?.close();
   $('feedbackDialog')?.close();
   $('changesDialog')?.close();
@@ -681,6 +683,8 @@ function isTeammateSession() {
 function syncActorSession() {
   const actor = currentActor();
   const isTeammate = isTeammateSession();
+  $('studioBtn').classList.toggle('hidden', isTeammate);
+  if (isTeammate) $('studioDialog').close();
   $('threadsBtn').classList.toggle('hidden', isTeammate);
   $('changesBtn').classList.toggle('hidden', isTeammate);
   if (isTeammate) $('changesDialog').close();
@@ -1670,7 +1674,7 @@ function updateDocumentTitle() {
   const unread = unreadChannels + (state.unreadBelow || 0);
   const approvals = runnerSnapshot().approvals.length;
   const attention = Math.max(0, Number(state.attention?.count || 0));
-  const hubBase = state.publicConfig.hubName || 'Agent Hub';
+  const hubBase = state.publicConfig.hubName || 'Agent Hub Studio';
   const hubName = state.workspaceId !== 'default' ? `${currentWorkspace().name} · ${hubBase}` : hubBase;
   const nextTitle = formatWindowTitle({
     hubName,
@@ -2000,9 +2004,9 @@ function renderAboutDialog(info) {
   }
 
   const safeHref = (u, fallback) => (typeof u === 'string' && /^https:\/\//i.test(u) ? u : fallback);
-  if ($('aboutLinkRepo')) $('aboutLinkRepo').href = safeHref(links.repo, 'https://github.com/ichikuruma22-star/agent-hub');
-  if ($('aboutLinkReleases')) $('aboutLinkReleases').href = safeHref(links.releases, 'https://github.com/ichikuruma22-star/agent-hub/releases');
-  if ($('aboutLinkDocs')) $('aboutLinkDocs').href = safeHref(links.docs, 'https://ichikuruma22-star.github.io/agent-hub/');
+  if ($('aboutLinkRepo')) $('aboutLinkRepo').href = safeHref(links.repo, 'https://github.com/MythikWolf/agent-hub');
+  if ($('aboutLinkReleases')) $('aboutLinkReleases').href = safeHref(links.releases, 'https://github.com/MythikWolf/agent-hub/releases');
+  if ($('aboutLinkDocs')) $('aboutLinkDocs').href = safeHref(links.docs, 'https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md');
 }
 
 async function loadAboutInfo({ allowHealthFallback = true } = {}) {
@@ -2122,7 +2126,7 @@ async function checkForAboutUpdates() {
           const href =
             typeof res.release_url === 'string' && /^https:\/\/github\.com\//i.test(res.release_url)
               ? res.release_url
-              : 'https://github.com/ichikuruma22-star/agent-hub/releases';
+              : 'https://github.com/MythikWolf/agent-hub/releases';
           linkEl.href = href;
           linkEl.textContent = `View v${res.latest} release`;
           linkEl.classList.remove('hidden');
@@ -7669,7 +7673,7 @@ async function loadPublicConfig() {
     if (cfg.version) applyVersionBadge(cfg.version);
     renderWorkspaceBar();
     updateDocumentTitle();
-    $('hubNameEl').textContent = cfg.hubName || 'Agent Hub';
+    $('hubNameEl').textContent = cfg.hubName || 'Agent Hub Studio';
     const hasSavedMode = Boolean(window.localStorage.getItem(WORKSPACE_MODE_STORAGE_KEY));
     const resolvedMode = loadWorkspaceMode(window.localStorage, { preset: state.publicConfig.preset });
     applyWorkspaceMode(resolvedMode, { persist: !hasSavedMode, silent: true });
@@ -8194,6 +8198,7 @@ function connectSSE() {
 
   es.addEventListener('message', (ev) => {
     const msg = JSON.parse(ev.data);
+    showStudio?.onMessage(msg);
     rememberRoomAuthors([msg]);
     const isNew = msg.seq > state.latestSeq;
     state.latestSeq = Math.max(state.latestSeq, msg.seq);
@@ -8496,7 +8501,7 @@ function connectSSE() {
       const d = JSON.parse(ev.data);
       if (d?.effective) {
         state.publicConfig = { ...state.publicConfig, ...d.effective };
-        $('hubNameEl').textContent = state.publicConfig.hubName || 'Agent Hub';
+        $('hubNameEl').textContent = state.publicConfig.hubName || 'Agent Hub Studio';
         updateDocumentTitle();
       }
       if (d?.settings && state.settingsData) {
@@ -10865,6 +10870,7 @@ function buildPaletteItems(query) {
     // Navigation
     ...(!isTeammate
       ? [
+          { group: 'Navigation', icon: 'columns', label: 'Studio', keywords: 'project cards backlog overnight session checks review memory', run: () => showStudio() },
           { group: 'Navigation', icon: 'list', label: 'Threads', keywords: 'saved bookmarks recent search interrupted resume conversations', run: () => threadLibrary.show() },
           { group: 'Navigation', icon: 'gitDiff', label: 'Git changes', keywords: 'branch files worktrees diff read only', run: () => showGitChanges() },
           { group: 'Navigation', icon: 'bell', label: 'Needs You Inbox (Relays, Approvals, Paused, Leases, Worktrees)', keywords: 'needs you inbox relays approvals paused hop ceiling leases blind worktrees', run: () => openNeedsYouDrawer() },
@@ -11576,7 +11582,7 @@ function bindSettingsDialog() {
         state.settingsData.effective = res.effective;
       }
       state.publicConfig = { ...state.publicConfig, ...res.effective };
-      $('hubNameEl').textContent = state.publicConfig.hubName || 'Agent Hub';
+      $('hubNameEl').textContent = state.publicConfig.hubName || 'Agent Hub Studio';
       updateDocumentTitle();
       showToast('Hub identity saved', 'success');
     } catch (err) {
@@ -11914,6 +11920,7 @@ function bindSettingsDialog() {
 
 // ---------------- Event Wiring ----------------
 
+let showStudio;
 let showGitChanges;
 
 function bindEvents() {
@@ -11922,6 +11929,14 @@ function bindEvents() {
   $('changesBtn').addEventListener('click', () => {
     closeMobileOverflowMenu();
     showGitChanges();
+  });
+  showStudio = bindStudio({
+    channel: composerChannel,
+    roomName: channelLabel,
+    isOwner: () => !isTeammateSession(),
+    agents: () => openAgentsModal(),
+    approvals: openNeedsYouDrawer,
+    connect: openConnectDialog,
   });
   threadLibrary = createThreadLibrary({
     workspace: currentWorkspace,

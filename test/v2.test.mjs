@@ -2269,24 +2269,22 @@ test('v2.2 Presets: 28 MODEL_PRESETS pass checkTerms() with valid groups, 10 ACP
 
 test('v2.2 Registry & Docker Manifests: server.json, gemini-extension.json, Dockerfile & README.md Glama + zh-CN links', () => {
   const serverJson = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'server.json'), 'utf8'));
-  assert.equal(serverJson.version, '4.1.0');
   assert.equal(serverJson.version, VERSION);
   assert.ok(
     typeof serverJson.description === 'string' && serverJson.description.length > 0 && serverJson.description.length <= 100,
     `server.json description must be <= 100 chars, got ${serverJson.description?.length}`,
   );
-  assert.equal(serverJson.repository?.id, '1472760710');
+  assert.equal(serverJson.repository?.id, '1494385945');
   assert.equal(serverJson.packages?.[0]?.registryType, 'oci');
-  assert.match(serverJson.packages?.[0]?.identifier || '', /:4\.1\.0$/);
+  assert.equal(serverJson.packages?.[0]?.identifier, `ghcr.io/mythikwolf/agent-hub:${VERSION}`);
 
   const geminiExt = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'gemini-extension.json'), 'utf8'));
-  assert.equal(geminiExt.version, '4.1.0');
   assert.equal(geminiExt.version, VERSION);
   assert.equal(geminiExt.mcpServers?.['agent-hub']?.cwd, '${extensionPath}');
 
   const dockerfile = fs.readFileSync(path.join(ROOT_DIR, 'Dockerfile'), 'utf8');
   assert.ok(
-    dockerfile.includes('LABEL io.modelcontextprotocol.server.name="io.github.ichikuruma22-star/agent-hub"'),
+    dockerfile.includes('LABEL io.modelcontextprotocol.server.name="io.github.mythikwolf/agent-hub"'),
     'Dockerfile must carry Official MCP Registry server name label',
   );
   assert.ok(dockerfile.includes('AGENT_HUB_DATA_DIR=/data'), 'Dockerfile must default AGENT_HUB_DATA_DIR to /data');
@@ -2994,7 +2992,7 @@ test('v2.2.1 About API, opt-in update check (mocked, zero network), UI modal mar
         status: 200,
         json: async () => ({
           tag_name: 'v9.9.0',
-          html_url: 'https://github.com/ichikuruma22-star/agent-hub/releases/tag/v9.9.0',
+          html_url: 'https://github.com/MythikWolf/agent-hub/releases/tag/v9.9.0',
           published_at: '2026-12-15T00:00:00Z',
         }),
       };
@@ -3004,7 +3002,7 @@ test('v2.2.1 About API, opt-in update check (mocked, zero network), UI modal mar
       status: 200,
       json: async () => ({
         tag_name: `v${VERSION}`,
-        html_url: `https://github.com/ichikuruma22-star/agent-hub/releases/tag/v${VERSION}`,
+        html_url: `https://github.com/MythikWolf/agent-hub/releases/tag/v${VERSION}`,
         published_at: '2026-12-01T12:00:00Z',
       }),
     };
@@ -3047,9 +3045,9 @@ test('v2.2.1 About API, opt-in update check (mocked, zero network), UI modal mar
     assert.ok(about.counts.channels >= 1);
     assert.ok(about.counts.messages >= 1);
     assert.ok(about.counts.agents >= 1);
-    assert.equal(about.links.repo, 'https://github.com/ichikuruma22-star/agent-hub');
-    assert.equal(about.links.releases, 'https://github.com/ichikuruma22-star/agent-hub/releases');
-    assert.equal(about.links.docs, 'https://ichikuruma22-star.github.io/agent-hub/');
+    assert.equal(about.links.repo, 'https://github.com/MythikWolf/agent-hub');
+    assert.equal(about.links.releases, 'https://github.com/MythikWolf/agent-hub/releases');
+    assert.equal(about.links.docs, 'https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md');
 
     // Creating a claim, finding, and memory updates live /api/about counts
     ctx.hub.db.claimTarget({ scope_key: 'about:test-scope', owner: 'claude', target: 'test scope' });

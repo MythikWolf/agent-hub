@@ -14,24 +14,32 @@ function inside(root, file) {
   return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
-function project(dir) {
+export function project(dir) {
   if (typeof dir !== 'string' || !path.isAbsolute(dir) || nonlocal.test(dir)) throw Error('Choose an absolute local project folder.');
   const root = fs.realpathSync.native(dir);
   if (nonlocal.test(root) || root === path.parse(root).root || !fs.statSync(root).isDirectory()) throw Error('Choose a project folder.');
   return root;
 }
 
-function existingSource(root, rel) {
+export function existingSource(root, rel, { missingLeaf = false } = {}) {
   if (typeof rel !== 'string' || rel.length > 400 || !sourceFile.test(rel) || path.isAbsolute(rel)) return null;
+  const parts = rel.split(/[\\/]/);
+  if (parts.some(segment => !segment || segment.startsWith('.') || /[:*?"<>|~\p{Cc}]|[. ]$/u.test(segment) ||
+      sensitive.test(segment) || /^(?:aux|nul|prn|con|com\d|lpt\d)(?:\.|$)/i.test(segment))) return null;
   let file = root;
-  for (const segment of rel.split(/[\\/]/)) {
-    if (!segment || segment.startsWith('.') || /[:*?"<>|~\x00-\x1f]|[. ]$/.test(segment) || sensitive.test(segment)) return null;
-    file = path.join(file, segment);
-    if (fs.lstatSync(file).isSymbolicLink()) return null;
+  try {
+    for (const [i, segment] of parts.entries()) {
+      const leaf = i === parts.length - 1;
+      file = path.join(file, segment);
+      const info = fs.lstatSync(file, { throwIfNoEntry: false });
+      if (!info) return missingLeaf && leaf && inside(root, file) ? file : null;
+      if (info.isSymbolicLink() || (leaf ? !info.isFile() || info.nlink !== 1 : !info.isDirectory())) return null;
+    }
+    return inside(root, file) && fs.realpathSync.native(file) === file ? file : null;
+  } catch {
+    // Disappearing or inaccessible files cannot receive a grant.
+    return null;
   }
-  const info = fs.lstatSync(file);
-  if (!info.isFile() || info.nlink !== 1 || !inside(root, file) || fs.realpathSync.native(file) !== file) return null;
-  return file;
 }
 
 // Reject ambiguous requests rather than inferring permission from a summary.
@@ -39,7 +47,14 @@ function operation(worker, p) {
   const input = p.input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   let edit, fields, paths;
-  if (worker === 'claude') {
+  if (worker === 'codex') {
+    if (p.toolName !== 'file_change' || !p.codexUpdatePath || input.grantRoot !== '' ||
+        !input.itemId || p.toolUseId !== input.itemId || !Array.isArray(input.paths) ||
+        input.paths.length !== 1 || input.paths[0] !== p.codexUpdatePath) return null;
+    fields = ['grantRoot', 'itemId', 'paths'];
+    edit = true;
+    paths = input.paths;
+  } else if (worker === 'claude') {
     if (!['Read', 'Edit', 'Write'].includes(p.toolName)) return null;
     edit = p.toolName !== 'Read';
     fields = { Read: ['offset','limit','pages'], Edit: ['old_string','new_string','replace_all'], Write: ['content'] }[p.toolName];
@@ -47,7 +62,7 @@ function operation(worker, p) {
     paths = [input.file_path];
     if (p.toolName === 'Write' && !input.content?.trim()) return null;
     if (p.toolName === 'Edit' && (!input.old_string || !input.new_string?.trim())) return null;
-  } else {
+  } else if (worker === 'gemini') {
     // ACP normalizes deletes to file_change, and can offer only allow_always.
     if (!p.acpOnce || !['read','edit','write'].includes(p.acpKind)) return null;
     edit = p.acpKind !== 'read';
@@ -71,10 +86,31 @@ function operation(worker, p) {
       if (edit && !(input.content ?? input.new_string)?.trim()) return null;
       for (const key of ['file_path','path']) if (Object.hasOwn(input,key)) paths.push(input[key]);
     }
-  }
+  } else return null;
   if (Object.keys(input).some(k => !fields.includes(k)) || !paths.length) return null;
   if (paths.some(v => typeof v !== 'string' || !v || nonlocal.test(v) || v.trim() !== v || /(^|[\\/])\.\.([\\/]|$)/.test(v))) return null;
   return { edit, paths };
+}
+
+// Shared by token-scoped delegation and owner-started Studio turns. Each caller
+// revalidates its own lifetime and identity before checking a specific operation.
+export function checkFileAccess(turn, worker, ctx, p, cwd, readOnlyDirs) {
+  const op = operation(worker, p);
+  if (!op || (op.edit && turn.mode !== 'edit')) return null;
+  const paths = new Set(op.paths.map(v => path.resolve(cwd,v)));
+  if (paths.size !== 1) return null;
+  const [file] = paths;
+  const root = turn.root;
+  const rel = path.relative(root,file);
+  if (!turn.approved.includes(file) || project(root) !== root || existingSource(root,rel) !== file) return null;
+  if (ctx.resolvedWorktreeCwd && !inside(project(ctx.resolvedWorktreeCwd),file)) return null;
+  for (const dir of readOnlyDirs) {
+    const pinned = path.resolve(cwd,dir);
+    if (inside(pinned,file) || (fs.existsSync(pinned) && inside(fs.realpathSync.native(pinned),file))) return null;
+  }
+  const result = evaluateAutoSafe(op.edit ? 'Edit' : 'Read', {file_path:file}, {allowedRoots:[root],readOnlyDirs,cwd});
+  if (!result.allow) return null;
+  return { action: op.edit ? 'edit' : 'read', file: rel };
 }
 
 export class Delegation {
@@ -147,23 +183,10 @@ export class Delegation {
       if (!channel || channel.archived) return null;
       const message = this.db.getMessage(turn.seq);
       if (!message || message.deleted_at || message.body !== turn.body || message.sender !== 'codex' || message.channel !== ctx.channel) return null;
-      const op = operation(c.id,p);
-      if (!op || (op.edit && turn.mode !== 'edit')) return null;
-      const paths = new Set(op.paths.map(v => path.resolve(cwd,v)));
-      if (paths.size !== 1) return null;
-      const [file] = paths;
-      const root = turn.grant.root;
-      const rel = path.relative(root,file);
-      if (!turn.approved.includes(file) || project(root) !== root || existingSource(root,rel) !== file) return null;
-      if (ctx.resolvedWorktreeCwd && !inside(project(ctx.resolvedWorktreeCwd),file)) return null;
-      for (const dir of readOnlyDirs) {
-        const pinned = path.resolve(cwd,dir);
-        if (inside(pinned,file) || (fs.existsSync(pinned) && inside(fs.realpathSync.native(pinned),file))) return null;
-      }
-      const result = evaluateAutoSafe(op.edit ? 'Edit' : 'Read', {file_path:file}, {allowedRoots:[root],readOnlyDirs,cwd});
-      if (!result.allow) return null;
+      const op = checkFileAccess({ ...turn, root: turn.grant.root }, c.id, ctx, p, cwd, readOnlyDirs);
+      if (!op) return null;
       turn.remaining--;
-      return { action: op.edit ? 'edit' : 'read', file: rel, seq: turn.seq, tokenId: turn.grant.tokenId };
+      return { ...op, seq: turn.seq, tokenId: turn.grant.tokenId };
     } catch { return null; }
   }
 }

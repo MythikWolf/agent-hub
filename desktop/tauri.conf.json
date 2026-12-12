@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Hub",
-  "version": "4.1.0",
-  "identifier": "dev.agenthub.desktop",
+  "productName": "Agent Hub Studio",
+  "version": "4.2.0",
+  "identifier": "dev.mythikwolf.agenthub.studio",
   "build": {
     "beforeBuildCommand": "node scripts/stage-desktop-runtime.mjs",
     "frontendDist": "welcome"
@@ -19,6 +19,6 @@
     "targets": "all",
     "icon": ["icons/icon.ico", "icons/icon.png", "icons/icon.icns"],
     "resources": ["runtime/**/*"],
-    "shortDescription": "A private window for your Agent Hub rooms"
+    "shortDescription": "Local project boards, managed agents and overnight reviews"
   }
 }

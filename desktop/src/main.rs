@@ -134,9 +134,9 @@ fn resolve_welcome_url(state: &DesktopState, switch_mode: bool) -> tauri::Url {
 
 fn format_window_title(document_title: &str, sandbox: bool) -> String {
     let fallback = if sandbox {
-        "Agent Hub — Sandbox"
+        "Agent Hub Studio — Sandbox"
     } else {
-        "Agent Hub"
+        "Agent Hub Studio"
     };
     let cleaned: String = document_title
         .chars()
@@ -482,7 +482,7 @@ fn main() {
         .setup(move |app| {
             let config = room::strip_windows_verbatim_prefix(&app.path().app_config_dir()?);
             let config = if sandbox || offscreen {
-                config.with_file_name("dev.agenthub.desktop")
+                config.with_file_name("dev.mythikwolf.agenthub.studio")
             } else {
                 config
             };
@@ -541,9 +541,9 @@ fn main() {
             });
 
             let label = if sandbox {
-                "Agent Hub — Sandbox"
+                "Agent Hub Studio — Sandbox"
             } else {
-                "Agent Hub"
+                "Agent Hub Studio"
             };
             let nav_port = current_port.clone();
             let new_win_port = current_port.clone();
@@ -750,11 +750,11 @@ mod tests {
             "(3) Agent Hub — Sandbox"
         );
         assert_eq!(
-            format_window_title("Agent Hub — Sandbox", true),
-            "Agent Hub — Sandbox"
+            format_window_title("Agent Hub Studio — Sandbox", true),
+            "Agent Hub Studio — Sandbox"
         );
-        assert_eq!(format_window_title("  \n\t ", false), "Agent Hub");
-        assert_eq!(format_window_title("", true), "Agent Hub — Sandbox");
+        assert_eq!(format_window_title("  \n\t ", false), "Agent Hub Studio");
+        assert_eq!(format_window_title("", true), "Agent Hub Studio — Sandbox");
         assert_eq!(
             format_window_title("(2)\nAgent\tHub", false),
             "(2) Agent Hub"

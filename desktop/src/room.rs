@@ -655,10 +655,13 @@ pub fn resolve_bundled_runtime(paths: &RuntimePaths) -> Option<(PathBuf, PathBuf
         }
     }
     // Dev fallback when running from the source checkout (`cargo run` / `cargo test`).
-    let manifest_dir = strip_windows_verbatim_prefix(Path::new(env!("CARGO_MANIFEST_DIR")));
-    candidates.push(manifest_dir.join("runtime"));
-    if let Some(repo_root) = manifest_dir.parent() {
-        candidates.push(repo_root.to_path_buf());
+    #[cfg(any(debug_assertions, test))]
+    {
+        let manifest_dir = strip_windows_verbatim_prefix(Path::new(env!("CARGO_MANIFEST_DIR")));
+        candidates.push(manifest_dir.join("runtime"));
+        if let Some(repo_root) = manifest_dir.parent() {
+            candidates.push(repo_root.to_path_buf());
+        }
     }
 
     for root in candidates {

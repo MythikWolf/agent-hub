@@ -8,6 +8,7 @@
  *   5. Verifies no private runtime files are tracked or present in the root tree.
  */
 import fs from 'node:fs';
+import { versionPlan } from './studio-version.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -106,6 +107,7 @@ function checkHtmlStrictCsp() {
 function checkCssVariables() {
   const cssFiles = [
     'src/public/assets/app.css',
+    'src/public/assets/studio.css',
     'desktop/welcome/startup.css',
     'mobile/welcome/welcome.css',
     'docs/site.css',
@@ -114,7 +116,8 @@ function checkCssVariables() {
     const full = path.join(ROOT, rel);
     if (!fs.existsSync(full)) continue;
     const css = fs.readFileSync(full, 'utf8');
-    const defs = new Set([...css.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
+    const tokens = rel.endsWith('/studio.css') ? fs.readFileSync(path.join(ROOT, 'src/public/assets/app.css'), 'utf8') + css : css;
+    const defs = new Set([...tokens.matchAll(/(--[a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
     for (const m of css.matchAll(/var\((--[a-z0-9-]+)(?:,[^)]+)?\)/gi)) {
       const name = m[1];
       if (!defs.has(name)) {
@@ -125,36 +128,14 @@ function checkCssVariables() {
   }
 }
 
-function checkVersionParity() {
-  const pkgVer = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
-  const cfgMatch = fs.readFileSync(path.join(ROOT, 'src/config.mjs'), 'utf8').match(/export const VERSION = '([^']+)'/);
-  const cfgVer = cfgMatch ? cfgMatch[1] : null;
-  const deskTauri = JSON.parse(fs.readFileSync(path.join(ROOT, 'desktop/tauri.conf.json'), 'utf8')).version;
-  const deskCargo = fs.readFileSync(path.join(ROOT, 'desktop/Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-  const mobTauri = JSON.parse(fs.readFileSync(path.join(ROOT, 'mobile/tauri.conf.json'), 'utf8')).version;
-  const mobCargo = fs.readFileSync(path.join(ROOT, 'mobile/Cargo.toml'), 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-
-  const versions = {
-    'package.json': pkgVer,
-    'src/config.mjs': cfgVer,
-    'desktop/tauri.conf.json': deskTauri,
-    'desktop/Cargo.toml': deskCargo,
-    'mobile/tauri.conf.json': mobTauri,
-    'mobile/Cargo.toml': mobCargo,
-  };
-  for (const [k, v] of Object.entries(versions)) {
-    if (v !== pkgVer) errors.push(`Version mismatch: ${k} is "${v}", expected "${pkgVer}"`);
-  }
-}
-
 checkLinksAndAnchors();
 checkHtmlStrictCsp();
 checkCssVariables();
-checkVersionParity();
+try { versionPlan(); } catch (err) { errors.push(err.message); }
 
 if (errors.length) {
   console.error(`Repository integrity check FAILED (${errors.length} issue(s)):`);
   for (const e of errors) console.error(`  - ${e}`);
   process.exit(1);
 }
-console.log('Repository integrity check OK (links, README anchors, strict CSP HTML, CSS tokens, 6-file version parity).');
+console.log('Repository integrity check OK (links, README anchors, strict CSP HTML, CSS tokens, Studio version parity).');

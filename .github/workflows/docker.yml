@@ -7,9 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'OCI image version tag (without leading v, e.g. 4.1.0)'
+        description: 'OCI image version tag (without leading v, e.g. 4.2.0)'
         required: true
-        default: '4.1.0'
         type: string
 
 permissions:
@@ -73,8 +72,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: |
-            io.modelcontextprotocol.server.name=io.github.ichikuruma22-star/agent-hub
-            org.opencontainers.image.source=https://github.com/ichikuruma22-star/agent-hub
+            io.modelcontextprotocol.server.name=io.github.mythikwolf/agent-hub
+            org.opencontainers.image.source=https://github.com/MythikWolf/agent-hub
             org.opencontainers.image.version=${{ steps.meta.outputs.version }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=MIT

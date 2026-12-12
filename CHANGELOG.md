@@ -4,6 +4,17 @@ All notable changes to Agent Hub are documented here.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-12
+
+### Agent Hub Studio
+
+- Added channel boards with priorities, dependencies, a designated worker, an independent reviewer and an optional backup for quota failures.
+- Added project memory for decisions, architecture, art direction, naming and lessons. Workers and reviewers receive the same snapshot of the latest notes.
+- Added timed sessions with local Git checkpoints, optional project tests, bounded retries, a channel completion notice and downloadable reports.
+- Added one-time Studio file approvals for supported Claude, Gemini ACP and Codex app-server requests. Included Trusted delegation for direct assignments from a scoped Codex connection.
+- Separated the Windows desktop profile, tray label and default port from the upstream desktop. Existing installations stay on their own profile. See the [Studio guide](./docs/STUDIO.md).
+- Added a release version command that checks twelve files together. Studio releases use the `studio-vX.Y.Z` tag format.
+
 ## [4.1.0] - 2026-12-12
 
 ### Added

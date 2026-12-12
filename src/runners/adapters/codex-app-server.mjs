@@ -25,6 +25,23 @@ function tomlString(s) {
   return str.includes("'") || /[\r\n]/.test(str) ? JSON.stringify(str) : `'${str}'`;
 }
 
+// Only a current, unambiguous update can receive a one-shot Studio edit.
+// Derive this from the CLI event itself. A request summary or grantRoot alone
+// cannot distinguish an update from a delete, rename or wider permission.
+export function codexUpdatePath(params, changes, threadId, turnId) {
+  if (!threadId || !turnId || params.threadId !== threadId || params.turnId !== turnId ||
+      !params.itemId || params.grantRoot != null || params.fileChanges != null ||
+      !Array.isArray(changes) || changes.length !== 1) return '';
+  const change = changes[0];
+  if (!change || typeof change.path !== 'string' || !change.path || change.kind?.type !== 'update' ||
+      Object.keys(change).some(k => !['path', 'kind', 'diff'].includes(k)) ||
+      Object.keys(change.kind).some(k => k !== 'type' && !['movePath', 'move_path'].includes(k)) ||
+      change.kind.move_path != null || change.kind.movePath != null ||
+      typeof change.diff !== 'string' || change.diff.length > 48000 || !change.diff.startsWith('@@ ') ||
+      !/^\+[ \t]*[^\s+]/m.test(change.diff) || /^(?:diff --git |--- |\+\+\+ )/m.test(change.diff)) return '';
+  return change.path;
+}
+
 export function codexApprovalPolicy(approvalMode) {
   if (approvalMode === 'read-only') return 'never';
   if (approvalMode === 'auto-edits') return 'on-request';
@@ -492,6 +509,9 @@ export class CodexAppServerSession extends EventEmitter {
         this.emit('permission', {
           requestId: key,
           toolName: 'file_change',
+          codexUpdatePath: msg.method === 'item/fileChange/requestApproval' && this.busy
+            ? codexUpdatePath(params, this.itemFiles.get(params.itemId), this.sessionId, this.activeTurnId)
+            : '',
           input,
           summary: summarizeToolInput('file_change', input),
           reason: params.reason || '',

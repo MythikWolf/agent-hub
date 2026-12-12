@@ -57,7 +57,7 @@ jobs:
           VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
-          IMAGE_REPO="ichikuruma22-star/agent-hub"
+          IMAGE_REPO="${GITHUB_REPOSITORY,,}"
           IMAGE_REF="ghcr.io/${IMAGE_REPO}:${VERSION}"
           MAX_ATTEMPTS=19
           SLEEP_SECONDS=10

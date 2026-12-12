@@ -2064,6 +2064,7 @@ export async function createCheckpoint(
       ref,
       oid: commitOid,
       tree: treeOid,
+      head: payload.head,
       channel: sanChannel,
       runId: sanRunId,
       label: cleanLabel,

@@ -39,15 +39,15 @@ impl Settings {
 
     pub fn default_port(sandbox: bool) -> u16 {
         if sandbox {
-            18791
+            18793
         } else {
-            18790
+            18792
         }
     }
 
     pub fn validate(&self, sandbox: bool) -> Result<(), &'static str> {
         if self.port == 0
-            || (sandbox && self.port == 18790)
+            || (sandbox && matches!(self.port, 18790 | 18792))
             || self.directory.as_ref().is_some_and(|p| !p.is_absolute())
         {
             return Err("Check the port and absolute room directory in the connection file.");
@@ -263,12 +263,12 @@ mod tests {
     fn settings_default_close_to_tray_true_and_roundtrips() {
         let dir = tempfile::tempdir().unwrap();
         let default_settings = Settings::load(dir.path(), false).unwrap();
-        assert_eq!(default_settings.port, 18790);
+        assert_eq!(default_settings.port, 18792);
         assert!(default_settings.directory.is_none());
         assert!(default_settings.close_to_tray);
 
         let sandbox_defaults = Settings::load(dir.path(), true).unwrap();
-        assert_eq!(sandbox_defaults.port, 18791);
+        assert_eq!(sandbox_defaults.port, 18793);
         assert!(sandbox_defaults.close_to_tray);
 
         // Legacy connection.json without close_to_tray defaults to true.
@@ -294,12 +294,12 @@ mod tests {
         fs::write(dir.path().join("connection.json"), r#"{"port": 0}"#).unwrap();
         assert!(Settings::load(dir.path(), false).is_err());
 
-        fs::write(dir.path().join("sandbox.json"), r#"{"port": 18790}"#).unwrap();
+        fs::write(dir.path().join("sandbox.json"), r#"{"port": 18792}"#).unwrap();
         assert!(Settings::load(dir.path(), true).is_err());
 
         fs::write(
             dir.path().join("connection.json"),
-            r#"{"port": 18790, "directory": "relative/path"}"#,
+            r#"{"port": 18792, "directory": "relative/path"}"#,
         )
         .unwrap();
         assert!(Settings::load(dir.path(), false).is_err());

@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { VERSION } from '../src/config.mjs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -1121,7 +1122,7 @@ test('v3.0.1 CLI hook-check, hook-watch (asyncRewake exit 2 + lockfile), install
   // Zero-stderr --version check
   const ver = spawnSync(process.execPath, [CLI_PATH, '--version'], { encoding: 'utf8' });
   assert.equal(ver.status, 0);
-  assert.equal(ver.stdout.trim(), 'agent-hub v4.1.0');
+  assert.equal(ver.stdout.trim(), `agent-hub v${VERSION}`);
   assert.equal(ver.stderr, '', '--version must produce empty stderr');
 
   // hook-check fails open (exit 0) when Hub is offline

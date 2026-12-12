@@ -22,6 +22,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { VERSION } from '../src/config.mjs';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
@@ -747,14 +748,14 @@ test('v3.0.2 Auto-Wake reuses existing managed runner for (provider, role) inste
 });
 
 // ---------------------------------------------------------------------------
-// 7. Backward-compatible SQLite migration + pending grace cancel on kick + CLI v4.1.0
+// 7. Backward-compatible SQLite migration + pending grace cancel on kick + CLI version
 // ---------------------------------------------------------------------------
 
-test('v3.0.2 Backward-compatible migration preserves live data, kick cancels pending grace timer, and CLI reports v4.1.0 with empty stderr', async () => {
+test('v3.0.2 Backward-compatible migration preserves live data, kick cancels pending grace timer, and CLI reports the current version with empty stderr', async () => {
   // 1. CLI --version parity check
   const ver = spawnSync(process.execPath, [CLI_PATH, '--version'], { encoding: 'utf8' });
   assert.equal(ver.status, 0);
-  assert.equal(ver.stdout.trim(), 'agent-hub v4.1.0');
+  assert.equal(ver.stdout.trim(), `agent-hub v${VERSION}`);
   assert.equal(ver.stderr, '', '--version must emit zero stderr');
 
   // 2. Simulate a pre-v3.0.2 SQLite DB without `channel_members` table or `channels.members_restricted` column

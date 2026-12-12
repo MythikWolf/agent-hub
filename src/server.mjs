@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { Studio } from './studio.mjs';
 import { Delegation } from './runners/delegation.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -351,11 +352,11 @@ export function verifyAuditChainJsonl(jsonlText) {
 }
 
 const ABOUT_LINKS = Object.freeze({
-  repo: 'https://github.com/ichikuruma22-star/agent-hub',
-  releases: 'https://github.com/ichikuruma22-star/agent-hub/releases',
-  docs: 'https://ichikuruma22-star.github.io/agent-hub/',
+  repo: 'https://github.com/MythikWolf/agent-hub',
+  releases: 'https://github.com/MythikWolf/agent-hub/releases',
+  docs: 'https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md',
 });
-const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/ichikuruma22-star/agent-hub/releases/latest';
+const GITHUB_RELEASES_LATEST_API = 'https://api.github.com/repos/MythikWolf/agent-hub/releases/latest';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const MCP_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
@@ -887,7 +888,7 @@ export function createHubServer(options = {}) {
   const token = options.token || loadOrCreateToken(config);
   const uiBuildHash = (() => {
     const h = crypto.createHash('sha256').update(String(VERSION));
-    for (const rel of ['index.html', 'assets/app.js', 'assets/app.css']) {
+    for (const rel of ['index.html', 'assets/app.js', 'assets/app.css', 'assets/studio.js', 'assets/studio.css']) {
       try {
         h.update('\0');
         h.update(fs.readFileSync(path.join(config.publicDir, rel)));
@@ -2027,6 +2028,9 @@ export function createHubServer(options = {}) {
     runtime.runner = runner;
     db.ensureRunnerRunIndexes();
   }
+
+  const studio = new Studio(runtime);
+  runtime.studio = studio;
 
   autoWake = new AutoWakeEngine({
     db,
@@ -3539,7 +3543,7 @@ export function createHubServer(options = {}) {
           }
           const data = await upstream.json();
           const rawTag = String(data?.tag_name || '').trim();
-          const latest = rawTag.replace(/^v/i, '');
+          const latest = rawTag.replace(/^(?:studio-)?v/i, '');
           if (!latest || !/^\d+\.\d+\.\d+/.test(latest)) {
             return sendJson(res, 200, {
               ok: false,
@@ -3548,7 +3552,7 @@ export function createHubServer(options = {}) {
             });
           }
           const rawUrl = String(data?.html_url || '').trim();
-          const releaseUrl = /^https:\/\/github\.com\/ichikuruma22-star\/agent-hub\//i.test(rawUrl)
+          const releaseUrl = /^https:\/\/github\.com\/MythikWolf\/agent-hub\//i.test(rawUrl)
             ? rawUrl
             : ABOUT_LINKS.releases;
           return sendJson(res, 200, {
@@ -5925,6 +5929,16 @@ export function createHubServer(options = {}) {
       }
 
       // ---------------- Scoped Participant Tokens (owner-only, APP-PLAN §11 #3) ----------------
+      if (pathname === '/api/studio') {
+        requireLocalOwner(req, 'Only the local owner can manage Studio sessions.', 'Open Studio on the computer hosting this room.');
+        if (req.method === 'GET') {
+          return sendJson(res, 200, studio.view(urlObj.searchParams.get('channel'), urlObj.searchParams.get('report')));
+        }
+        if (req.method !== 'POST') throw new HttpError(405, 'Unsupported method');
+        const body = await readJsonBody(req, 64 * 1024);
+        return sendJson(res, 200, await studio.change(body));
+      }
+
       if (pathname === '/api/delegation') {
         requireLocalOwner(req, 'Delegation is limited to the local room owner.');
         if (req.method === 'DELETE') delegation.revoke();
@@ -8586,6 +8600,7 @@ export function createHubServer(options = {}) {
       await terminalManager?.shutdown().catch(() => {});
       await browserCdp?.close().catch(() => {});
       computerUse?.close();
+      await studio.close();
       await runner?.close();
       for (const w of [...waiters]) {
         clearTimeout(w.timer);

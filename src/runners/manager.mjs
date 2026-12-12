@@ -1240,17 +1240,27 @@ export class RunnerManager {
     st.queue = [];
     if (dropped) this.#broadcastQueue(st);
     if (!st.current) return { ok: true, interrupted: false, dropped };
-    st.current.interrupted = true;
-    const activeSession = st.current.session || st.session;
-    const sent = activeSession?.interrupt() || false;
+    return { ...this.#interruptCurrent(st), dropped };
+  }
+
+  stopStudioTurn(id, runId) {
+    const st = this.agents.get(id);
+    if (st?.current?.studio && st.current.run_id === runId) return this.#interruptCurrent(st);
+    if (st?.queue.some(item => item.studio && item.run.id === runId)) return this.removeQueuedTurn(id, runId);
+  }
+
+  #interruptCurrent(st) {
     const ctx = st.current;
+    ctx.interrupted = true;
+    const activeSession = ctx.session || (ctx.studio ? null : st.session);
+    const sent = activeSession?.interrupt() || false;
     // If the provider does not unwind promptly, kill it; the adapter then ends the turn.
     setTimeout(() => {
       if (st.current === ctx && activeSession) {
         activeSession.stop();
       }
     }, 6000).unref?.();
-    return { ok: true, interrupted: sent, dropped };
+    return { ok: true, interrupted: sent };
   }
 
   /**
@@ -1459,6 +1469,7 @@ export class RunnerManager {
     const idx = st.queue.findIndex((q) => q.id === itemId || q.run.id === itemId);
     if (idx === -1) throw new RunnerHttpError(404, `queued turn '${itemId}' not found`);
     const item = st.queue[idx];
+    if (item.studio) throw new RunnerHttpError(409, 'Stop the Studio session before changing an assigned turn.');
     if (text !== undefined) {
       const clean = String(text ?? '').trim();
       if (!clean) throw new RunnerHttpError(400, 'queued turn text cannot be empty');
@@ -1747,6 +1758,9 @@ export class RunnerManager {
     if (!pending || record.status !== 'pending') throw new RunnerHttpError(409, `approval '${approvalId}' is already ${record.status}`);
     const allowed = ['allow', 'allow_always', 'deny'];
     if (!allowed.includes(decision)) throw new RunnerHttpError(400, `decision must be one of ${allowed.join(', ')}`);
+    if (decision !== 'deny' && pending.studio && !pending.studio.active()) {
+      throw new RunnerHttpError(409, 'This Studio assignment is no longer active.');
+    }
     const shouldSaveRule = Boolean(saveRule || remember);
     if ((decision === 'allow_always' || shouldSaveRule) && record.protected) {
       throw new RunnerHttpError(400, 'protected actions can only be allowed once');
@@ -2140,7 +2154,7 @@ export class RunnerManager {
   }
 
   /** Explicitly wake a managed runner (called by AutoWakeEngine; clears authPaused on manual_wake). */
-  wakeAgent(id, msg) {
+  wakeAgent(id, msg, studio = null) {
     if (this.closed || !msg || msg.deleted_at) return { ok: false, queued: false, reason: 'closed' };
     const st = this.agents.get(id);
     if (!st) throw new RunnerHttpError(404, `managed agent '${id}' not found`);
@@ -2205,7 +2219,7 @@ export class RunnerManager {
         return { ok: true, queued: false, status: 'pending_relay', relay_id: relay.id };
       }
     }
-    return this.#enqueue(st, msg, hop);
+    return this.#enqueue(st, msg, hop, studio);
   }
 
   /** Called for every message posted through postAndBroadcast. */
@@ -2363,7 +2377,7 @@ export class RunnerManager {
     }
   }
 
-  #enqueue(st, msg, hop) {
+  #enqueue(st, msg, hop, studio = null) {
     const now = Date.now();
     st.recentRuns = st.recentRuns.filter((t) => now - t < RATE_WINDOW_MS);
     if (st.recentRuns.length >= RATE_MAX_RUNS) {
@@ -2388,6 +2402,7 @@ export class RunnerManager {
       mode,
       overrides,
       overrideText: null,
+      studio, // In-process capability. Never restored from message metadata or a retry.
       created_at: nowIso(),
     };
     if (msg.meta?.priority === 'front' && st.queue.length > 0) {
@@ -2456,11 +2471,23 @@ export class RunnerManager {
       effort: effectiveEffort,
       cwd: effectiveCwd || st.config.cwd,
     };
-    const systemPrompt = this.#systemPrompt(st.config);
+    const studio = st.current?.studio;
+    if (studio) {
+      c.hubTools = false;
+      c.inheritUserMcp = false;
+      c.worktree = false;
+      c.addDirs = [];
+      c.allowedTools = [];
+      c.autoAcceptPlan = false;
+    }
+    const systemPrompt = studio
+      ? 'You are a managed Studio ' + (studio.review ? 'reviewer' : 'worker') + '. Reply directly. The Hub records the result and handles handoffs.'
+      : this.#systemPrompt(st.config);
     const promptHash = hash(systemPrompt);
     const authEnvSlot = String(c.apiKeyEnv || '');
     const authKeychainAlias = String(c.apiKeyRef || '');
     const baseSessionKey = hash({
+      studioRun: studio ? st.current.run_id : undefined,
       provider: c.provider,
       transport: c.transport,
       command: c.command,
@@ -2516,7 +2543,7 @@ export class RunnerManager {
       st.sessionsByChannel.delete(ch);
       if (st.session === existing.session) st.session = null;
     }
-    const saved = this.store.getSession(c.uid, ch);
+    const saved = studio ? null : this.store.getSession(c.uid, ch);
     // The appended system prompt is frozen into a Claude session at its first request.
     const resumeId = saved && saved.provider === c.provider && saved.prompt_hash === promptHash ? saved.session_id : null;
     const session = await this.#createSession(c, { resumeId, systemPrompt, st, channel: ch, resolvedCwd: explicitWorktreeCwd });
@@ -2534,20 +2561,23 @@ export class RunnerManager {
     st.sessionKey = fullKey;
     session.on('session', ({ sessionId, inventory }) => {
       if (inventory) st.inventory = inventory; // what the agent really loaded: tools, MCP servers, skills, plugins
-      if (sessionId) this.store.setSession(c.uid, c.id, c.provider, sessionId, promptHash, ch);
-      if (st.current && st.current.channel === ch) st.current.session_id = sessionId;
+      if (sessionId && !studio) this.store.setSession(c.uid, c.id, c.provider, sessionId, promptHash, ch);
+      if (st.current?.session === session) st.current.session_id = sessionId;
     });
-    session.on('text', ({ delta }) => this.#onText(st, delta));
-    session.on('thinking_delta', (t) => this.#onThinkingDelta(st, t));
-    session.on('thinking', (t) => this.#onThinking(st, t));
-    session.on('tool', (t) => this.#onTool(st, t));
-    session.on('tool_result', (r) => this.#onToolResult(st, r));
-    session.on('plan', (p) => this.#onPlan(st, p));
-    session.on('usage', (u) => this.#onUsage(st, u));
-    session.on('output', (o) => this.#onOutput(st, o));
-    session.on('diff', (d) => this.#onDiff(st, d));
+    const current = (event, handler) => session.on(event, value => {
+      if (st.current?.session === session) handler(value);
+    });
+    current('text', ({ delta }) => this.#onText(st, delta));
+    current('thinking_delta', (t) => this.#onThinkingDelta(st, t));
+    current('thinking', (t) => this.#onThinking(st, t));
+    current('tool', (t) => this.#onTool(st, t));
+    current('tool_result', (r) => this.#onToolResult(st, r));
+    current('plan', (p) => this.#onPlan(st, p));
+    current('usage', (u) => this.#onUsage(st, u));
+    current('output', (o) => this.#onOutput(st, o));
+    current('diff', (d) => this.#onDiff(st, d));
     session.on('permission', (p) => this.#onPermission(st, p, session));
-    session.on('turn_end', (r) => this.#onTurnEnd(st, r));
+    current('turn_end', (r) => this.#onTurnEnd(st, r));
     session.on('log', ({ stream, text }) => {
       st.logs.push({ at: nowIso(), stream, text: String(text).slice(0, 500) });
       if (st.logs.length > 40) st.logs.splice(0, st.logs.length - 40);
@@ -3074,8 +3104,13 @@ export class RunnerManager {
       return; // started when the running Codex turn ends (see #kickCodex)
     }
     const qItem = st.queue.shift();
-    const { msg, hop, run, overrides: queuedOverrides } = qItem;
+    const { msg, hop, run, studio, overrides: queuedOverrides } = qItem;
     this.#broadcastQueue(st);
+    if (studio && (!studio.active() || studio.uid !== st.config.uid)) {
+      this.store.updateRun(run.id, { status: 'cancelled', error: 'Studio assignment ended', ended_at: nowIso() });
+      setImmediate(() => this.#runNext(st));
+      return;
+    }
     if (this.db.getChannel(msg.channel)?.archived) {
       this.store.updateRun(run.id, { status: 'not_started', error: `#${msg.channel} was archived before this run started`, ended_at: nowIso() });
       this.#broadcastAgents();
@@ -3102,7 +3137,7 @@ export class RunnerManager {
         this.store.updateRun(run.id, { status: 'not_started', error: errText, error_kind: 'budget', ended_at: nowIso() });
         this.#syncAgentRow(st.config, 'offline', st);
         const alreadyFailedOver = Boolean(msg.meta?._agent_failover_used || msg.meta?._agentFailoverUsed);
-        const nextAgent = !alreadyFailedOver ? this.#pickFallbackAgent(st, msg.channel) : null;
+        const nextAgent = !studio && !alreadyFailedOver ? this.#pickFallbackAgent(st, msg.channel) : null;
         if (nextAgent) {
           try {
             const handoffRes = this.handoffRun({
@@ -3146,7 +3181,7 @@ export class RunnerManager {
         const errText = `daily budget cap reached ($${spent_usd.toFixed(4)} / $${st.config.dailyBudgetUsd.toFixed(2)})`;
         this.store.updateRun(run.id, { status: 'not_started', error: errText, error_kind: 'budget', ended_at: nowIso() });
         const alreadyFailedOver = Boolean(msg.meta?._agent_failover_used || msg.meta?._agentFailoverUsed);
-        const nextAgent = !alreadyFailedOver ? this.#pickFallbackAgent(st, msg.channel) : null;
+        const nextAgent = !studio && !alreadyFailedOver ? this.#pickFallbackAgent(st, msg.channel) : null;
         if (nextAgent) {
           try {
             const handoffRes = this.handoffRun({
@@ -3184,8 +3219,12 @@ export class RunnerManager {
     const c = st.config;
     const chanOv = st.channelOverrides?.get(msg.channel) || null;
     const msgOv = queuedOverrides || msg.meta?.overrides || msg.meta?.turn_overrides || null;
-    const overrides = chanOv || msgOv ? { ...(chanOv || {}), ...(msgOv || {}) } : null;
-    const { approvalMode: effectiveMode, planMode, taintGuarded, untrustedTrigger } = this.#effectiveApprovalMode(c, msg, overrides);
+    const overrides = studio
+      ? { model: chanOv?.model, effort: chanOv?.effort, worktreeCwd: studio.root }
+      : chanOv || msgOv ? { ...(chanOv || {}), ...(msgOv || {}) } : null;
+    const { approvalMode: effectiveMode, planMode, taintGuarded, untrustedTrigger } = studio
+      ? { approvalMode: studio.review ? 'plan' : 'ask', planMode: studio.review, taintGuarded: true, untrustedTrigger: true }
+      : this.#effectiveApprovalMode(c, msg, overrides);
     const turnModel = (overrides && typeof overrides.model === 'string' && overrides.model.trim()) || c.model || '';
     const turnEffort = (overrides && typeof overrides.effort === 'string' && overrides.effort.trim()) || c.effort || '';
     const startedSeq =
@@ -3198,6 +3237,7 @@ export class RunnerManager {
       msg,
       channel: msg.channel,
       startedSeq,
+      studio,
       gitBaselinePromise: null,
       text: '',
       thinking: '',
@@ -3332,12 +3372,13 @@ export class RunnerManager {
         setImmediate(() => this.#runNext(st));
         return;
       }
-      if (ctx.interrupted) {
+      if (ctx.interrupted || (studio && !studio.active())) {
+        ctx.interrupted = true;
         this.#onTurnEnd(st, { ok: false, resultText: '', costUsd: 0, usage: null, sessionId: null, error: 'Interrupted by the human.', denials: [] });
         return;
       }
 
-      const promptText = this.#composeTurn(st, msg, { planMode, textExcerpts });
+      const promptText = studio ? studio.prompt : this.#composeTurn(st, msg, { planMode, textExcerpts });
       const turnOpts = {
         images,
         overrides: {
@@ -3637,7 +3678,7 @@ export class RunnerManager {
     const ctx = st.current;
     const c = st.config;
     const targetSession = sessionRef || ctx?.session || st.session;
-    if (!ctx) {
+    if (!ctx || (sessionRef && ctx.session && sessionRef !== ctx.session)) {
       targetSession?.respondPermission(p.requestId, { behavior: 'deny', message: 'No active run.' });
       return;
     }
@@ -3674,7 +3715,13 @@ export class RunnerManager {
       }
     }
     const guard = protectedReason(p.toolName, p.input);
-    if (p.toolName === 'ExitPlanMode' && c.autoAcceptPlan) {
+    if (ctx.studio && (!ctx.studio.active() || ctx.studio.review || targetSession !== ctx.session)) {
+      targetSession?.respondPermission(p.requestId, {
+        behavior: 'deny', message: ctx.studio.review ? 'Review the supplied patch without tools.' : 'Studio grant ended.',
+      });
+      return;
+    }
+    if (p.toolName === 'ExitPlanMode' && c.autoAcceptPlan && !ctx.studio) {
       targetSession?.respondPermission(p.requestId, { behavior: 'allow' });
       ctx.activity.push({ id: p.toolUseId || p.requestId, name: 'plan', summary: 'Plan auto-accepted', status: 'ok' });
       this.#broadcast('run_activity', { run_id: ctx.run_id, activity: ctx.activity });
@@ -3697,14 +3744,16 @@ export class RunnerManager {
     // An owner's time-limited, file-specific grant is independent of Auto-Safe.
     // The normal guard, plan, read-only and claim-drift checks above still apply.
     if (!guard && ctx.session && targetSession === ctx.session) {
-      const allowed = this.runtime.delegation?.check(ctx, c, p, effectiveCwd, roDirs);
+      const allowed = ctx.studio
+        ? ctx.studio.permission(ctx, c, p, effectiveCwd, roDirs)
+        : this.runtime.delegation?.check(ctx, c, p, effectiveCwd, roDirs);
       if (allowed) {
         const sent = targetSession.respondPermission(p.requestId, { behavior: 'allow', always: false });
         this.#recordRunEvent(st, 'delegated_permission', { ...allowed, worker: c.id, sent: Boolean(sent) });
         if (ctx.activity.length >= MAX_ACTIVITY) ctx.activity.shift();
         ctx.activity.push({
           id: p.toolUseId || p.requestId, name: p.toolName, status: sent ? 'ok' : 'error',
-          summary: 'Codex delegation #' + allowed.seq + ' · ' + allowed.action + ' ' + allowed.file,
+          summary: (ctx.studio ? 'Studio ' + allowed.card : 'Codex delegation #' + allowed.seq) + ' · ' + allowed.action + ' ' + allowed.file,
         });
         this.#broadcast('run_activity', { run_id: ctx.run_id, activity: ctx.activity });
         return;
@@ -3808,8 +3857,8 @@ export class RunnerManager {
       input: p.input,
       reason: guard ? `Protected action: ${guard}. Never auto-approved.` : p.reason,
       // Protected actions are approved one at a time, never "always".
-      can_always: !guard && Array.isArray(p.suggestions) && p.suggestions.length > 0,
-      protectedAction: Boolean(guard),
+      can_always: !ctx.studio && !guard && Array.isArray(p.suggestions) && p.suggestions.length > 0,
+      protectedAction: Boolean(guard || ctx.studio),
     });
     const timer = setTimeout(() => {
       if (!this.pendingApprovals.has(id)) return;
@@ -3819,7 +3868,7 @@ export class RunnerManager {
       this.#afterApproval(st, resolved);
     }, c.approvalTimeoutSec * 1000);
     timer.unref?.();
-    this.pendingApprovals.set(id, { agentId: c.id, requestId: p.requestId, timer, session: targetSession });
+    this.pendingApprovals.set(id, { agentId: c.id, requestId: p.requestId, timer, session: targetSession, studio: ctx.studio });
     ctx.approvals.push(approval);
     ctx.status = 'awaiting_approval';
     this.store.updateRun(ctx.run_id, { status: 'awaiting_approval' });
@@ -3877,6 +3926,16 @@ export class RunnerManager {
     st.current = null;
     st.finalizing = true;
     try {
+      // Studio turns have no reusable conversation. Release the exact client
+      // that ran this turn, including its project directory handles on Windows.
+      if (ctx.studio && ctx.session) {
+        if (st.sessionsByChannel.get(ctx.channel)?.session === ctx.session) st.sessionsByChannel.delete(ctx.channel);
+        if (st.session === ctx.session) {
+          st.session = null;
+          st.sessionKey = '';
+        }
+        ctx.studio.closed = Promise.resolve().then(() => ctx.session.stop?.()).catch(() => {});
+      }
       // Clean up temporary multimodal image attachment files created for this turn
       if (Array.isArray(ctx.tempImageFiles) && ctx.tempImageFiles.length) {
         for (const f of ctx.tempImageFiles) {
@@ -3905,6 +3964,7 @@ export class RunnerManager {
       }
       const status = ctx.interrupted ? 'interrupted' : r.ok ? 'done' : 'error';
       const rawBody = ctx.text.trim() || (r.resultText || '').trim();
+      if (ctx.studio) ctx.studio.result = redactSecrets(rawBody).slice(0, 4000);
       const errStr = !r.ok ? String(r.error || 'unknown error').trim().slice(0, 800) : '';
       const errInfo = !r.ok ? classifyTurnError(`${rawBody}\n${errStr}`) : null;
       const fatalAuth = !r.ok && !ctx.interrupted && errInfo?.kind === 'auth';
@@ -3914,7 +3974,7 @@ export class RunnerManager {
       // and has configured `fallbackModels`, seamlessly retry the next untried model before surfacing a failure alert.
       if (
         !r.ok &&
-        !ctx.interrupted &&
+        !ctx.interrupted && !ctx.studio &&
         c.provider !== 'openai-compat' &&
         !ctx.text.trim() &&
         errInfo &&
@@ -3975,7 +4035,7 @@ export class RunnerManager {
         ['quota', 'rate_limit', 'budget'].includes(errInfo.kind) &&
         Array.isArray(c.fallbackAgents) &&
         c.fallbackAgents.length > 0 &&
-        !ctx.agentFailoverUsed
+        !ctx.agentFailoverUsed && !ctx.studio
       ) {
         const nextAgent = this.#pickFallbackAgent(st, ctx.channel);
         if (nextAgent) {
@@ -4275,6 +4335,8 @@ export class RunnerManager {
             channel: ctx.msg.channel,
             sender: c.id,
             reply_to: ctx.msg.reply_to ?? ctx.msg.seq,
+            // Studio dispatches its own next turn. Quoted handles in a review must not wake other agents.
+            wake: !ctx.studio,
             kind: status === 'error' ? 'alert' : 'chat',
             body,
             meta,
@@ -4468,6 +4530,7 @@ export class RunnerManager {
       });
       this.#broadcastAgents();
     } finally {
+      if (ctx.studio?.closed) await ctx.studio.closed;
       st.finalizing = false;
       if (!st.budgetPaused && !st.authPaused && !this.closed && !st.deleted) setImmediate(() => this.#runNext(st));
       if (c.provider === 'codex' && !this.closed) this.#kickCodex(st);

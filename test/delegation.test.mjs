@@ -65,7 +65,7 @@ test('one turn only, no replay, no shared names or unsolicited calls',t=>{
   assert.equal(check(edit),null);
 });
 test('scope can only narrow and expires, revokes and rechecks identity',t=>{
-  const {check,policy,config,db,msg}=fixture(t,claude,'read');
+  const {check,policy,config,msg}=fixture(t,claude,'read');
   assert.ok(check(read)); assert.equal(check(edit),null);
   assert.throws(()=>policy.authorize(auth,post));
   msg.body='changed';assert.equal(check(read),null);msg.body=post.body;

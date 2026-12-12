@@ -86,7 +86,7 @@
     if (!tauri?.core?.invoke) return null;
     try {
       const cfg = await tauri.core.invoke('get_room_config');
-      if (roomPortInput) roomPortInput.value = String(cfg.port || cfg.default_port || 18790);
+      if (roomPortInput) roomPortInput.value = String(cfg.port || cfg.default_port || 18792);
       if (roomDirInput) roomDirInput.value = cfg.directory || '';
       if (closeToTrayInput) closeToTrayInput.checked = cfg.close_to_tray !== false;
       if (configPathEl && cfg.config_file) {

@@ -2116,6 +2116,12 @@ export class HubDB {
       if (this.hasTable('channel_members')) this.db.prepare('UPDATE channel_members SET channel = ? WHERE channel = ?').run(b, a);
       if (this.hasTable('channel_worktrees')) this.db.prepare('UPDATE channel_worktrees SET channel = ? WHERE channel = ?').run(b, a);
       if (this.hasTable('pending_relays')) this.db.prepare('UPDATE pending_relays SET channel = ? WHERE channel = ?').run(b, a);
+      if (this.hasTable('studio_boards')) {
+        if (this.db.prepare("SELECT 1 FROM studio_boards WHERE channel=? AND active_id != ''").get(a)) {
+          throw statusError(409, 'Stop the Studio session before renaming this channel.');
+        }
+        this.db.prepare('UPDATE studio_boards SET channel=? WHERE channel=?').run(b, a);
+      }
       if (this.hasTable('runner_runs')) this.db.prepare('UPDATE runner_runs SET channel = ? WHERE channel = ?').run(b, a);
       if (this.hasTable('agent_memory')) this.db.prepare("UPDATE agent_memory SET channel = ? WHERE scope = 'room' AND channel = ?").run(b, a);
       if (this.hasTable('automations')) this.db.prepare('UPDATE automations SET channel = ? WHERE channel = ?').run(b, a);
@@ -2182,6 +2188,9 @@ export class HubDB {
       if (!this.getChannel(ch)) {
         this.db.exec('ROLLBACK');
         return null;
+      }
+      if (this.hasTable('studio_boards') && this.db.prepare("SELECT 1 FROM studio_boards WHERE channel=? AND active_id != ''").get(ch)) {
+        throw statusError(409, 'Stop the Studio session before deleting this channel.');
       }
       if (exportDir) {
         const data = this.exportChannel(ch);

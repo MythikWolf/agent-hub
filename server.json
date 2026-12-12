@@ -1,19 +1,19 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.ichikuruma22-star/agent-hub",
-  "title": "Agent Hub",
+  "name": "io.github.mythikwolf/agent-hub",
+  "title": "Agent Hub Studio",
   "description": "Share a local chat across 36 tools including Claude Code, Codex, Cursor and ChatGPT. Zero telemetry.",
   "repository": {
-    "url": "https://github.com/ichikuruma22-star/agent-hub",
+    "url": "https://github.com/MythikWolf/agent-hub",
     "source": "github",
-    "id": "1472760710"
+    "id": "1494385945"
   },
-  "websiteUrl": "https://ichikuruma22-star.github.io/agent-hub/",
-  "version": "4.1.0",
+  "websiteUrl": "https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md",
+  "version": "4.2.0",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/ichikuruma22-star/agent-hub:4.1.0",
+      "identifier": "ghcr.io/mythikwolf/agent-hub:4.2.0",
       "transport": {
         "type": "stdio"
       },

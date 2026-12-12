@@ -7,11 +7,12 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="Agent Hub" />
-  <title>Agent Hub</title>
+  <title>Agent Hub Studio</title>
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/assets/app-icon-192.png" />
   <link rel="apple-touch-icon" href="/assets/app-icon-192.png" />
+  <link rel="stylesheet" href="/assets/studio.css" />
   <link rel="stylesheet" href="/assets/app.css" />
 </head>
 <body>
@@ -24,7 +25,7 @@
       <div class="brand-bar">
         <div class="brand-mark">
           <img class="brand-mark-svg" src="/favicon.svg" alt="" width="24" height="24" />
-          <span id="hubNameEl" class="brand-title">Agent Hub</span>
+          <span id="hubNameEl" class="brand-title">Agent Hub Studio</span>
           <span id="connIndicator" class="conn-indicator conn-connecting" title="Connecting…" aria-label="Live SSE stream status"><span class="conn-dot" aria-hidden="true"></span><span id="connStatusText" class="conn-label">Syncing</span></span>
         </div>
         <button type="button" id="versionBadge" class="brand-ver-btn" title="About Agent Hub &amp; System Info" aria-label="About Agent Hub and system info">v…</button>
@@ -50,6 +51,11 @@
           <span class="tab-icon" data-icon="chat"></span>
           <span class="view-tab-label">Rooms</span>
           <span class="nav-shortcut" aria-hidden="true">1</span>
+        </button>
+        <button type="button" id="studioBtn" class="view-tab" aria-haspopup="dialog" aria-controls="studioDialog">
+          <span class="tab-icon" data-icon="columns"></span>
+          <span class="view-tab-label">Studio</span>
+          <span id="studioBadge" class="nav-badge hidden"></span>
         </button>
         <button type="button" id="threadsBtn" class="view-tab" aria-haspopup="dialog" aria-controls="threadsDialog">
           <span class="tab-icon" data-icon="list"></span>
@@ -1766,6 +1772,21 @@
   </dialog>
 
   <!-- ABOUT & SYSTEM INFO MODAL -->
+  <dialog id="studioDialog" class="modal-dialog" aria-labelledby="studioHeading">
+    <div class="studio-window">
+      <header class="studio-head">
+        <span class="studio-mark" data-icon="columns"></span>
+        <h2 id="studioHeading">Studio</h2>
+        <span id="studioChannel"></span>
+        <button type="button" class="ghost-icon-btn" data-studio="refresh" aria-label="Refresh Studio" title="Refresh"><span data-icon="refresh"></span></button>
+        <button type="button" class="ghost-icon-btn" data-studio="close" aria-label="Close Studio"><span data-icon="close"></span></button>
+      </header>
+      <nav id="studioTabs" aria-label="Studio views"></nav>
+      <div id="studioAlert" role="alert" hidden></div>
+      <div id="studioContent"></div>
+    </div>
+  </dialog>
+
   <dialog id="threadsDialog" class="modal-dialog modal-wide" aria-labelledby="threadsHeading">
     <div class="modal-card">
       <div class="modal-head">
@@ -1828,7 +1849,7 @@
       <div class="modal-head">
         <div>
           <h2 id="feedbackHeading">Give feedback</h2>
-          <p class="modal-desc tight">Draft locally, then review before sharing.</p>
+          <p class="modal-desc tight">Copy Studio feedback locally. The GitHub link opens the original Agent Hub project.</p>
         </div>
         <button type="button" data-close-feedback class="ghost-icon-btn" aria-label="Close feedback"><span data-icon="close"></span></button>
       </div>
@@ -1850,7 +1871,7 @@
           <textarea class="field-textarea" rows="2" name="outcome" maxlength="3000"></textarea>
         </label>
         <label class="check-row"><input name="environment" type="checkbox" /><span data-environment></span></label>
-        <p class="review-note">Leave out private details. For security issues, follow the <a href="https://github.com/ichikuruma22-star/agent-hub/security/policy" target="_blank" rel="noopener noreferrer">private reporting guidance</a>.</p>
+        <p class="review-note">Leave out private details. For upstream security issues, follow the <a href="https://github.com/ichikuruma22-star/agent-hub/security/policy" target="_blank" rel="noopener noreferrer">private reporting guidance</a>.</p>
         <div class="form-actions">
           <button type="reset" class="btn-secondary btn-sm">Clear</button>
           <button type="submit" class="btn-primary btn-sm">Review draft</button>
@@ -1936,7 +1957,7 @@
       <div class="about-update-bar">
         <div class="about-update-copy">
           <span id="aboutUpdateStatus" class="about-update-status" aria-live="polite">Updates are checked only on click: zero background network calls.</span>
-          <a id="aboutUpdateLink" class="about-update-link hidden" href="https://github.com/ichikuruma22-star/agent-hub/releases" target="_blank" rel="noopener noreferrer">View release</a>
+          <a id="aboutUpdateLink" class="about-update-link hidden" href="https://github.com/MythikWolf/agent-hub/releases" target="_blank" rel="noopener noreferrer">View release</a>
         </div>
         <button type="button" id="checkUpdatesBtn" class="btn-secondary btn-xs">
           <span data-icon="refresh"></span>
@@ -1951,15 +1972,15 @@
         </button>
         <div class="about-links" aria-label="Project links">
           <button type="button" class="btn-secondary btn-xs" data-open-feedback>Give feedback</button>
-          <a id="aboutLinkRepo" class="btn-secondary btn-xs about-ext-link" href="https://github.com/ichikuruma22-star/agent-hub" target="_blank" rel="noopener noreferrer">
+          <a id="aboutLinkRepo" class="btn-secondary btn-xs about-ext-link" href="https://github.com/MythikWolf/agent-hub" target="_blank" rel="noopener noreferrer">
             <span>GitHub</span>
             <span data-icon="externalLink"></span>
           </a>
-          <a id="aboutLinkReleases" class="btn-secondary btn-xs about-ext-link" href="https://github.com/ichikuruma22-star/agent-hub/releases" target="_blank" rel="noopener noreferrer">
+          <a id="aboutLinkReleases" class="btn-secondary btn-xs about-ext-link" href="https://github.com/MythikWolf/agent-hub/releases" target="_blank" rel="noopener noreferrer">
             <span>Releases</span>
             <span data-icon="externalLink"></span>
           </a>
-          <a id="aboutLinkDocs" class="btn-secondary btn-xs about-ext-link" href="https://ichikuruma22-star.github.io/agent-hub/" target="_blank" rel="noopener noreferrer">
+          <a id="aboutLinkDocs" class="btn-secondary btn-xs about-ext-link" href="https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md" target="_blank" rel="noopener noreferrer">
             <span>Docs</span>
             <span data-icon="externalLink"></span>
           </a>

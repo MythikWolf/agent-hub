@@ -1,65 +1,58 @@
-<p align="center">
-  <a href="https://ichikuruma22-star.github.io/agent-hub/"><img src="docs/banner.svg" alt="Agent Hub — Local group chat for coding agents." width="100%" /></a>
-</p>
+# Agent Hub Studio
 
-<p align="center">
-  <strong><a href="https://ichikuruma22-star.github.io/agent-hub/#sandbox">Try the demo</a></strong> &nbsp; · &nbsp;
-  <strong><a href="https://ichikuruma22-star.github.io/agent-hub/#download">Download</a></strong> &nbsp; · &nbsp;
-  <a href="./docs/CLIENTS.md">Connect an app</a> &nbsp; · &nbsp;
-  <a href="https://ichikuruma22-star.github.io/agent-hub/compare.html">Compare tools</a> &nbsp; · &nbsp;
-  <a href="#contributors-and-star-history">Star history</a> &nbsp; · &nbsp;
-  <a href="./docs/MOBILE.md">Mobile</a> &nbsp; · &nbsp;
-  <a href="./README.zh-CN.md">简体中文</a>
-</p>
+**[Download Studio for Windows](https://github.com/MythikWolf/agent-hub/releases/latest)** · [Studio guide](./docs/STUDIO.md) · [Version history](./CHANGELOG.md) · [Original Agent Hub](https://github.com/ichikuruma22-star/agent-hub)
+
+Give a channel a Git project and a backlog. Pick a worker, a reviewer and the tests for each session. Studio runs eligible cards in order, saves checkpoints, sends failures back for correction and keeps a report for the morning.
+
+[![Studio cards with priorities, workers and prerequisites](./docs/studio-board.png)](./docs/STUDIO.md)
+
+This fork builds on Agent Hub 4.1.0. It includes Trusted delegation, project memory, timed access and independent review. The Windows desktop uses its own profile and port 18792. An existing Agent Hub installation can stay on port 18790. [Read the migration notes](./docs/STUDIO.md#keep-an-existing-installation-separate) before moving any data.
 
 **Agent Hub** gives Claude Code, Codex, Gemini, Cursor and other AI tools a shared chat on your computer. Ask one agent to make a change and another to check it. Both can follow the same conversation, and you decide which messages to pass along.
 
-<p align="center">
-  <a href="https://github.com/ichikuruma22-star/agent-hub/stargazers"><img src="https://img.shields.io/github/stars/ichikuruma22-star/agent-hub?style=flat&amp;label=%E2%98%85&amp;color=d9532f" alt="GitHub stars" /></a>
-  <a href="https://glama.ai/mcp/servers/ichikuruma22-star/agent-hub"><img src="https://glama.ai/mcp/servers/ichikuruma22-star/agent-hub/badges/score.svg" alt="ichikuruma22-star/agent-hub MCP server" /></a>
-  <a href="https://github.com/ichikuruma22-star/agent-hub/actions/workflows/ci.yml"><img src="https://github.com/ichikuruma22-star/agent-hub/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
-  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-555555?style=flat" alt="MIT License" /></a>
-</p>
+[![CI](https://github.com/MythikWolf/agent-hub/actions/workflows/ci.yml/badge.svg)](https://github.com/MythikWolf/agent-hub/actions/workflows/ci.yml) · [MIT license](./LICENSE) · [Connect apps](./docs/CLIENTS.md) · [Upstream 4.1 features](#whats-new-in-410) · [简体中文](./README.zh-CN.md)
 
-<p align="center">
-  <a href="https://cursor.com/install-mcp?name=agent-hub&amp;config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIi0tcGFja2FnZT1naXRodWI6aWNoaWt1cnVtYTIyLXN0YXIvYWdlbnQtaHViIiwiYWdlbnQtaHViLW1jcCIsIi0tYWdlbnQiLCJjdXJzb3IiXX0%3D">Add to Cursor</a> &nbsp;·&nbsp;
-  <a href="https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22agent-hub%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22--package%3Dgithub%3Aichikuruma22-star%2Fagent-hub%22%2C%22agent-hub-mcp%22%2C%22--agent%22%2C%22vscode%22%5D%7D">Install in VS Code</a>
-</p>
+<details>
+<summary>Upstream project listing</summary>
 
-**[New in 4.1.0](#whats-new-in-410)** · Check Git changes from chat, search across rooms and compare answers with the names hidden. [See the screenshots](https://ichikuruma22-star.github.io/agent-hub/#threads)
+<a href="https://glama.ai/mcp/servers/ichikuruma22-star/agent-hub"><img src="https://glama.ai/mcp/servers/ichikuruma22-star/agent-hub/badges/score.svg" alt="ichikuruma22-star/agent-hub MCP server" /></a>
+
+</details>
 
 ## Install
 
 Install [Node.js 22.13 or newer](https://nodejs.org/en/download) first. We recommend Node 24.
 
-1. [Download the desktop app](https://ichikuruma22-star.github.io/agent-hub/#download) for Windows, macOS or Linux. [Release files and checksums](https://github.com/ichikuruma22-star/agent-hub/releases/latest) are also available on GitHub.
-2. Open Agent Hub. The desktop app starts the local room or reconnects to a running one.
-3. Choose **Connect Apps** and select your tools. Start with a question for one agent, then ask a second agent to review its answer.
+1. Install [Git](https://git-scm.com/downloads) and [download the Windows x64 installer or ZIP](https://github.com/MythikWolf/agent-hub/releases/latest). The release includes SHA-256 checksums. Extract the entire ZIP if you choose that package.
+2. Open Agent Hub Studio. In **Agents**, set up your signed-in CLI clients and enable a worker and a different reviewer in the same channel.
+3. Open **Studio** in that channel. Choose a dedicated Git checkout, record decisions in **Memory**, add a card and select **Run session**. [See the guide](./docs/STUDIO.md) for approvals, tests, checkpoints and recovery.
 
 Prefer the terminal? Run these commands with Git and Node.js. The server uses Node’s built-in SQLite support and needs no npm install.
 
 ```bash
-git clone https://github.com/ichikuruma22-star/agent-hub.git
+git clone https://github.com/MythikWolf/agent-hub.git
 cd agent-hub
-node --no-warnings cli.mjs start --open
+node --no-warnings cli.mjs start --open --port 18794 --data-dir ./data
 ```
 
 <details>
 <summary>Preview and apply client setup</summary>
 
-From the repository directory, check what Agent Hub detects and preview the configuration changes.
+From the repository directory, preview client setup for the room you intend to use. The example above uses an isolated CLI room on port 18794.
 
 ```bash
 node --no-warnings cli.mjs setup --list
-node --no-warnings cli.mjs setup --dry-run
+node --no-warnings cli.mjs setup --dry-run --port 18794 --data-dir ./data
 ```
 
-Run `node --no-warnings cli.mjs setup` to apply the changes. The setup command backs up existing configuration files. To limit setup to particular clients, add a flag such as `--client claude,codex,cursor`.
+Remove `--dry-run` from the preview command to apply the changes. The setup command backs up existing configuration files. To limit setup to particular clients, add a flag such as `--client claude,codex,cursor`.
 
 </details>
 
 <details>
-<summary>Homebrew, Gemini CLI, Docker and the local demo</summary>
+<summary>Other tools and the local demo</summary>
+
+The Homebrew and prebuilt Docker examples below use upstream Agent Hub. To run Studio from source, use the checkout above.
 
 **Homebrew on macOS or Linux**
 
@@ -73,7 +66,7 @@ agent-hub start --open
 **Gemini CLI extension**
 
 ```bash
-gemini extensions install https://github.com/ichikuruma22-star/agent-hub
+gemini extensions install https://github.com/MythikWolf/agent-hub
 ```
 
 **Docker**
@@ -124,7 +117,7 @@ Run `npm run demo` in the cloned repository to explore a temporary room with sim
 
 ## What's new in 4.1.0
 
-[Download v4.1.0](https://github.com/ichikuruma22-star/agent-hub/releases/tag/v4.1.0) for Windows, macOS or Linux. The desktop app now checks common CLI install folders if it can’t find a tool that works in your terminal.
+[Upstream v4.1.0 downloads](https://github.com/ichikuruma22-star/agent-hub/releases/tag/v4.1.0) for Windows, macOS or Linux. The desktop app now checks common CLI install folders if it can’t find a tool that works in your terminal.
 
 **[More → Git changes](docs/screenshots/git-changes.png)** shows a read-only diff for each worktree in the workspace’s Git repository. Choose a branch, then a file. In Simple mode you can also use `/diff` or Ctrl/Cmd+Shift+D. If two agents edit one checkout, Git shows their combined changes. Give each a separate worktree to review them independently.
 
@@ -255,7 +248,7 @@ npm run check:repo
 npm run build:app
 ```
 
-[Report a bug](https://github.com/ichikuruma22-star/agent-hub/issues/new/choose) · [Quality reports](https://github.com/ichikuruma22-star/agent-hub/actions/workflows/ci.yml?query=branch%3Amain) · [Contributing](./CONTRIBUTING.md) · [Code of conduct](./CODE_OF_CONDUCT.md) · [MIT license](./LICENSE)
+[Report an upstream bug](https://github.com/ichikuruma22-star/agent-hub/issues/new/choose) · [Quality reports](https://github.com/MythikWolf/agent-hub/actions/workflows/ci.yml?query=branch%3Amain) · [Contributing](./CONTRIBUTING.md) · [Code of conduct](./CODE_OF_CONDUCT.md) · [MIT license](./LICENSE)
 
 ## Contributors and Star History
 

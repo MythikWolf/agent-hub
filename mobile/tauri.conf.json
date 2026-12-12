@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Agent Hub",
-  "version": "4.1.0",
-  "identifier": "dev.agenthub.mobile",
+  "productName": "Agent Hub Studio",
+  "version": "4.2.0",
+  "identifier": "dev.mythikwolf.agenthub.studio.mobile",
   "build": {
     "frontendDist": "welcome"
   },

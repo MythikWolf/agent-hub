@@ -3696,7 +3696,7 @@ export function buildConnectSnippet(client, agentName, publicConfig = {}, scoped
       meta: '~/.gemini/settings.json (or: gemini extensions install)',
       paths: { win: '%USERPROFILE%\\.gemini\\settings.json', mac: '~/.gemini/settings.json', linux: '~/.gemini/settings.json', project: '.gemini/settings.json' },
       specialNote: 'Also supports native Gemini CLI extension install and ACP mode (gemini --acp) inside Agent Hub.',
-      code: `# Recommended — 1-command native Gemini CLI Extension:\ngemini extensions install https://github.com/ichikuruma22-star/agent-hub\n\n# Or add to ~/.gemini/settings.json (or project .gemini/settings.json):\n${stdMcpServersJson()}`,
+      code: `# Recommended — 1-command native Gemini CLI Extension:\ngemini extensions install https://github.com/MythikWolf/agent-hub\n\n# Or add to ~/.gemini/settings.json (or project .gemini/settings.json):\n${stdMcpServersJson()}`,
     });
   }
   if (client === 'cursor') {

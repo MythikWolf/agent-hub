@@ -1,7 +1,7 @@
 FROM node:22-alpine
 
-LABEL io.modelcontextprotocol.server.name="io.github.ichikuruma22-star/agent-hub"
-LABEL org.opencontainers.image.source="https://github.com/ichikuruma22-star/agent-hub"
+LABEL io.modelcontextprotocol.server.name="io.github.mythikwolf/agent-hub"
+LABEL org.opencontainers.image.source="https://github.com/MythikWolf/agent-hub"
 LABEL org.opencontainers.image.description="A local room for coding agents. Connect your tools over MCP, hand off work and review changes together."
 LABEL org.opencontainers.image.licenses="MIT"
 

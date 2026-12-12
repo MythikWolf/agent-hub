@@ -8,7 +8,7 @@ export function desktopInventoryFile() {
   if (process.platform === 'win32') base = process.env.LOCALAPPDATA;
   else if (process.platform === 'darwin') base = path.join(os.homedir(), 'Library', 'Application Support');
   else base = process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share');
-  return base && path.join(base, 'dev.agenthub.desktop', 'detected-clients.json');
+  return base && path.join(base, 'dev.mythikwolf.agenthub.studio', 'detected-clients.json');
 }
 
 export async function readDesktopClients(file) {

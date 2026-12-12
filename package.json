@@ -1,17 +1,17 @@
 {
   "name": "agent-hub",
-  "mcpName": "io.github.ichikuruma22-star/agent-hub",
-  "version": "4.1.0",
-  "description": "One private, zero-dependency local room, MCP 2026-07-28 + MCP Apps server, A2A v1.0 streaming card, multi-repo worktrees, CDP browser Design Mode, opt-in approval-gated Computer Use, sandboxed visual replies, voice dictation, and live Web UI connecting 36 AI coding apps and 28 models.",
+  "mcpName": "io.github.mythikwolf/agent-hub",
+  "version": "4.2.0",
+  "description": "Local studio for agent teams with project boards, persistent decisions, timed work sessions, Git checkpoints, automated checks and independent review.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ichikuruma22-star/agent-hub.git"
+    "url": "https://github.com/MythikWolf/agent-hub.git"
   },
-  "homepage": "https://github.com/ichikuruma22-star/agent-hub#readme",
+  "homepage": "https://github.com/MythikWolf/agent-hub#readme",
   "bugs": {
-    "url": "https://github.com/ichikuruma22-star/agent-hub/issues"
+    "url": "https://github.com/MythikWolf/agent-hub/issues"
   },
   "bin": {
     "agent-hub": "./cli.mjs",
@@ -46,13 +46,15 @@
     "start": "node --no-warnings src/server.mjs",
     "demo": "node --no-warnings scripts/demo.mjs",
     "cli": "node --no-warnings cli.mjs",
-    "test": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/e2e.test.mjs test/runners.test.mjs test/conformance.test.mjs test/ui.test.mjs test/v2.test.mjs test/v3-git-term.test.mjs test/v3-runners.test.mjs test/v3-server-cli.test.mjs test/v3-auto-wake.test.mjs test/v3-channel-roster.test.mjs test/v3-blind-compare.test.mjs test/v3-relay-gate.test.mjs test/v3-multiplayer.test.mjs test/v3-cursor-chatgpt.test.mjs test/v3-browser-cdp.test.mjs test/v3-v380.test.mjs test/v3-v390.test.mjs test/delegation.test.mjs",
+    "test": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/e2e.test.mjs test/runners.test.mjs test/conformance.test.mjs test/ui.test.mjs test/v2.test.mjs test/v3-git-term.test.mjs test/v3-runners.test.mjs test/v3-server-cli.test.mjs test/v3-auto-wake.test.mjs test/v3-channel-roster.test.mjs test/v3-blind-compare.test.mjs test/v3-relay-gate.test.mjs test/v3-multiplayer.test.mjs test/v3-cursor-chatgpt.test.mjs test/v3-browser-cdp.test.mjs test/v3-v380.test.mjs test/v3-v390.test.mjs test/delegation.test.mjs test/studio.test.mjs test/studio-version.test.mjs",
     "test:unit": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/ui.test.mjs",
     "test:e2e": "node --no-warnings --test test/e2e.test.mjs",
     "test:v2": "node --no-warnings --test test/v2.test.mjs",
     "test:v3": "node --no-warnings --test test/v3-git-term.test.mjs test/v3-runners.test.mjs test/v3-server-cli.test.mjs",
     "test:runners": "node --no-warnings --test test/runners.test.mjs",
     "test:conformance": "node --no-warnings --test test/conformance.test.mjs",
+    "studio:version": "node scripts/studio-version.mjs",
+    "test:studio": "node --no-warnings --test --test-timeout=90000 test/studio.test.mjs test/delegation.test.mjs test/studio-version.test.mjs",
     "check:repo": "node scripts/check-repo.mjs",
     "check:quality": "npm exec --yes --ignore-scripts --package=oxlint@1.97.0 -- oxlint --deny-warnings cli.mjs mcp-stdio.mjs src test scripts docs desktop/welcome mobile/welcome",
     "demo:agents": "node --no-warnings scripts/demo-agents.mjs",

@@ -8,7 +8,7 @@ import { getPreset } from './presets.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..');
 export const PUBLIC_DIR = path.join(__dirname, 'public');
-export const VERSION = '4.1.0';
+export const VERSION = '4.2.0';
 
 export const SUPPORTED_SETUP_CLIENTS = [
   // Core (9)
@@ -335,7 +335,7 @@ export function loadConfig(options = {}) {
     publicDir: PUBLIC_DIR,
     dataDir,
     configPath: loadedFilePath,
-    hubName: options.hubName || process.env.AGENT_HUB_NAME || fileConfig.hubName || 'Agent Hub',
+    hubName: options.hubName || process.env.AGENT_HUB_NAME || fileConfig.hubName || 'Agent Hub Studio',
     preset: preset.id,
     presetSpec: preset,
     labels: {

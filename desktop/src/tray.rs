@@ -51,9 +51,9 @@ pub fn format_status_header(version: &str, sandbox: bool, state: ConnectionState
         ConnectionState::Disconnected => "Disconnected",
     };
     if sandbox {
-        format!("Agent Hub v{version} (Sandbox) · {status}")
+        format!("Agent Hub Studio v{version} (Sandbox) · {status}")
     } else {
-        format!("Agent Hub v{version} · {status}")
+        format!("Agent Hub Studio v{version} · {status}")
     }
 }
 
@@ -593,15 +593,15 @@ mod tests {
     fn formats_tray_status_header_cleanly() {
         assert_eq!(
             format_status_header("3.0.0", false, ConnectionState::Connected),
-            "Agent Hub v3.0.0 · Connected"
+            "Agent Hub Studio v3.0.0 · Connected"
         );
         assert_eq!(
             format_status_header("3.0.0", false, ConnectionState::Disconnected),
-            "Agent Hub v3.0.0 · Disconnected"
+            "Agent Hub Studio v3.0.0 · Disconnected"
         );
         assert_eq!(
             format_status_header("3.0.0", true, ConnectionState::Connected),
-            "Agent Hub v3.0.0 (Sandbox) · Connected"
+            "Agent Hub Studio v3.0.0 (Sandbox) · Connected"
         );
     }
 
