@@ -1,4 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
+import { Delegation } from './runners/delegation.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -1495,8 +1496,10 @@ export function createHubServer(options = {}) {
     return hash.digest('hex');
   }
 
-  function postAndBroadcast({ wake = true, forceWake = false, skipAutoWake = false, deferDelivery = false, ...msgParams }) {
+  const delegation = new Delegation(db, [config.dataDir, config.rootDir]);
+  function postAndBroadcast({ wake = true, forceWake = false, skipAutoWake = false, deferDelivery = false, ...msgParams }, permit = null) {
     const message = db.postMessage({ ...msgParams, activeWaiters: getActiveWaiters() });
+    delegation.bind(message, permit);
     const isSealedBlindReply = message.meta?.blind_sealed === true;
     let bus_delivered = [];
     if (wake && bridge && !isSealedBlindReply) {
@@ -1902,6 +1905,7 @@ export function createHubServer(options = {}) {
   });
 
   const runtime = {
+    delegation,
     db,
     config,
     bridge,
@@ -3020,7 +3024,7 @@ export function createHubServer(options = {}) {
       // Token holders (CLI, scripts, MCP clients, agents) are 'api'. Used for approvals and human-only triggers.
       const actor = auth.actor;
       const boundAgent = auth.boundAgent;
-      const authCtx = boundAgent ? { boundAgent, actor } : { actor };
+      const authCtx = boundAgent ? { boundAgent, actor, tokenId: auth.tokenId } : { actor };
       const requireOwner = (what) => {
         if (actor === 'teammate' || boundAgent || (actor !== 'human' && !config.runners?.apiAdmin)) {
           throw new HttpError(403, what);
@@ -5921,6 +5925,16 @@ export function createHubServer(options = {}) {
       }
 
       // ---------------- Scoped Participant Tokens (owner-only, APP-PLAN §11 #3) ----------------
+      if (pathname === '/api/delegation') {
+        requireLocalOwner(req, 'Delegation is limited to the local room owner.');
+        if (req.method === 'DELETE') delegation.revoke();
+        else if (req.method === 'POST') {
+          const body = await readJsonBody(req);
+          try { delegation.configure(body); }
+          catch (error) { throw new HttpError(400, error.code ? 'Cannot open the project folder.' : error.message); }
+        } else if (req.method !== 'GET') throw new HttpError(405, 'Unsupported method');
+        return sendJson(res, 200, { grant: delegation.current() });
+      }
       if (pathname === '/api/tokens' && req.method === 'GET') {
         requireOwner('Viewing scoped agent tokens is limited to the owner in the web UI');
         const includeRevoked = urlObj.searchParams.get('include_revoked') === 'true';

@@ -46,7 +46,7 @@
     "start": "node --no-warnings src/server.mjs",
     "demo": "node --no-warnings scripts/demo.mjs",
     "cli": "node --no-warnings cli.mjs",
-    "test": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/e2e.test.mjs test/runners.test.mjs test/conformance.test.mjs test/ui.test.mjs test/v2.test.mjs test/v3-git-term.test.mjs test/v3-runners.test.mjs test/v3-server-cli.test.mjs test/v3-auto-wake.test.mjs test/v3-channel-roster.test.mjs test/v3-blind-compare.test.mjs test/v3-relay-gate.test.mjs test/v3-multiplayer.test.mjs test/v3-cursor-chatgpt.test.mjs test/v3-browser-cdp.test.mjs test/v3-v380.test.mjs test/v3-v390.test.mjs",
+    "test": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/e2e.test.mjs test/runners.test.mjs test/conformance.test.mjs test/ui.test.mjs test/v2.test.mjs test/v3-git-term.test.mjs test/v3-runners.test.mjs test/v3-server-cli.test.mjs test/v3-auto-wake.test.mjs test/v3-channel-roster.test.mjs test/v3-blind-compare.test.mjs test/v3-relay-gate.test.mjs test/v3-multiplayer.test.mjs test/v3-cursor-chatgpt.test.mjs test/v3-browser-cdp.test.mjs test/v3-v380.test.mjs test/v3-v390.test.mjs test/delegation.test.mjs",
     "test:unit": "node --no-warnings --test test/unit.test.mjs test/cli.test.mjs test/ui.test.mjs",
     "test:e2e": "node --no-warnings --test test/e2e.test.mjs",
     "test:v2": "node --no-warnings --test test/v2.test.mjs",

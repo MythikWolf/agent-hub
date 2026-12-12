@@ -1333,6 +1333,25 @@
             <p class="field-hint">Agent Hub only stores a SHA-256 hash. The config snippet above now includes this token until you close this dialog.</p>
           </div>
           <div id="scopedTokenList" class="scoped-token-list"></div>
+          <details id="delegationPanel" class="hidden">
+            <summary>Trusted delegation</summary>
+            <p class="modal-desc">Let one scoped Codex connection preapprove named files for Claude or Gemini in this channel. Applies even in Ask mode. Commands, deletes and protected tools still need your decision. Closing this dialog keeps the grant active. Restarting Hub clears it.</p>
+            <p id="delegationStatus" role="status" class="field-hint"></p>
+            <form id="delegationForm">
+              <label>Supervisor <select id="delegationToken" class="field-input" required></select></label>
+              <label>Project folder <input id="delegationRoot" class="field-input" required autocomplete="off" placeholder="Absolute path to this project" /></label>
+              <label>Access <select id="delegationMode" class="field-input">
+                <option value="read">Read existing source files</option>
+                <option value="edit">Read and edit existing source files</option>
+              </select></label>
+              <label>Duration <select id="delegationHours" class="field-input">
+                <option value="1">1 hour</option><option value="4">4 hours</option><option value="8">8 hours</option>
+              </select></label>
+              <button id="delegationGrant" type="submit" class="btn-primary btn-xs">Grant</button>
+              <button id="delegationRevoke" type="button" class="btn-secondary btn-xs">Revoke now</button>
+            </form>
+            <div id="delegationError" role="alert" class="form-error"></div>
+          </details>
         </section>
       </details>
 

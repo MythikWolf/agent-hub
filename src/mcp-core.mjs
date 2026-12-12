@@ -326,6 +326,7 @@ export const MCP_TOOLS = [
           items: { type: 'string' },
           description: 'Optional relevant file paths (source files, tests, docs, specs).',
         },
+        delegate: { type: 'string', enum: ['read','edit'], description: 'Only for an owner-authorized scoped Codex connection. Preapprove routine file access for this task. Specify a channel, one recipient (claude or gemini) and 1–12 existing project-relative source files in files. No shell commands.' },
         ack_required: { type: 'boolean', description: 'Require formal acknowledgement from mentioned/target recipients (default: false).' },
         delivery_mode: { type: 'string', enum: ['steer', 'queue'], description: 'Delivery hint: steer (immediate, default) or queue (after current turn).' },
         blind_compare: { type: 'boolean', description: 'Start a sealed anti-anchoring Blind Compare round when 2+ target agents are specified (default: false).' },
@@ -2639,7 +2640,9 @@ export async function executeTool(runtime, toolName, args = {}, defaultAgent = '
             ? args.meta.blind_round_id.trim()
             : '';
       const cleanBlindRoundId = /^bld_[a-zA-Z0-9_-]{4,40}$/.test(blindRoundIdRaw) ? blindRoundIdRaw : '';
+      const permit = args.delegate === undefined ? null : runtime.delegation.authorize(authCtx, args);
       const postMeta = {
+        ...(permit ? { delegated_access: permit.mode, delegated_worker: permit.worker } : {}),
         ...(boundAgent ? { scoped_token: true } : {}),
         ...(args.compare === true || args.meta?.compare === true ? { compare: true } : {}),
         ...(args.blind_compare === true || args.blind === true || args.meta?.blind_compare === true || args.meta?.blind === true
@@ -2662,7 +2665,7 @@ export async function executeTool(runtime, toolName, args = {}, defaultAgent = '
         wake: args.wake !== false,
         forceWake: Boolean(args.force_wake),
         client: args.client || null,
-      });
+      }, permit);
     }
 
     case 'hub_propose': {

@@ -1,0 +1,169 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { evaluateAutoSafe } from './protected.mjs';
+
+// No bearer, username, message field or saved queue object can recreate an assignment.
+// Only the owner can arm a single scoped Codex credential on a single channel.
+const targets = new Set(['claude', 'gemini']);
+const sourceFile = /\.(?:md|txt|gd|gdshader|tscn|tres|js|mjs|ts|tsx|jsx|css|html|py|cpp|hpp|cs|rs|java|go|lua)$/i;
+const sensitive = /(?:password|secret|token|credential|private[-_]?key|authinfo|keychain|keystore|vault|id_rsa|^agents\.md$|^claude\.md$|^gemini\.md$|^node_modules$|^vendor$|^hooks$|^__pycache__$)/i;
+const nonlocal = /^(?:\\\\|\/\/|[a-z]+:\/\/)/i;
+
+function inside(root, file) {
+  const rel = path.relative(root, file);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
+}
+
+function project(dir) {
+  if (typeof dir !== 'string' || !path.isAbsolute(dir) || nonlocal.test(dir)) throw Error('Choose an absolute local project folder.');
+  const root = fs.realpathSync.native(dir);
+  if (nonlocal.test(root) || root === path.parse(root).root || !fs.statSync(root).isDirectory()) throw Error('Choose a project folder.');
+  return root;
+}
+
+function existingSource(root, rel) {
+  if (typeof rel !== 'string' || rel.length > 400 || !sourceFile.test(rel) || path.isAbsolute(rel)) return null;
+  let file = root;
+  for (const segment of rel.split(/[\\/]/)) {
+    if (!segment || segment.startsWith('.') || /[:*?"<>|~\x00-\x1f]|[. ]$/.test(segment) || sensitive.test(segment)) return null;
+    file = path.join(file, segment);
+    if (fs.lstatSync(file).isSymbolicLink()) return null;
+  }
+  const info = fs.lstatSync(file);
+  if (!info.isFile() || info.nlink !== 1 || !inside(root, file) || fs.realpathSync.native(file) !== file) return null;
+  return file;
+}
+
+// Reject ambiguous requests rather than inferring permission from a summary.
+function operation(worker, p) {
+  const input = p.input;
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
+  let edit, fields, paths;
+  if (worker === 'claude') {
+    if (!['Read', 'Edit', 'Write'].includes(p.toolName)) return null;
+    edit = p.toolName !== 'Read';
+    fields = { Read: ['offset','limit','pages'], Edit: ['old_string','new_string','replace_all'], Write: ['content'] }[p.toolName];
+    fields = ['file_path', ...fields];
+    paths = [input.file_path];
+    if (p.toolName === 'Write' && !input.content?.trim()) return null;
+    if (p.toolName === 'Edit' && (!input.old_string || !input.new_string?.trim())) return null;
+  } else {
+    // ACP normalizes deletes to file_change, and can offer only allow_always.
+    if (!p.acpOnce || !['read','edit','write'].includes(p.acpKind)) return null;
+    edit = p.acpKind !== 'read';
+    if (edit && p.toolName !== 'file_change') return null;
+    if (!edit && ['shell','file_change','AskUserQuestion','ExitPlanMode'].includes(p.toolName)) return null;
+    if (input.paths !== undefined && !Array.isArray(input.paths)) return null;
+    paths = [...(input.paths || []), ...p.acpLocations];
+    // Antigravity ACP uses Path/Target/Replacement. Require a single,
+    // unambiguous format and check the raw path against all ACP locations.
+    if (Object.hasOwn(input,'Path')) {
+      fields = ['Path','paths'];
+      paths.push(input.Path);
+      if (edit) {
+        if (p.acpKind !== 'edit' || typeof input.Target !== 'string' || !input.Target ||
+            typeof input.Replacement !== 'string' || !input.Replacement.trim()) return null;
+        fields.push('Target','Replacement');
+      }
+    } else {
+      fields = ['file_path','path','paths','offset','limit','start_line','end_line'];
+      if (edit) fields.push('content','old_string','new_string','replace_all');
+      if (edit && !(input.content ?? input.new_string)?.trim()) return null;
+      for (const key of ['file_path','path']) if (Object.hasOwn(input,key)) paths.push(input[key]);
+    }
+  }
+  if (Object.keys(input).some(k => !fields.includes(k)) || !paths.length) return null;
+  if (paths.some(v => typeof v !== 'string' || !v || nonlocal.test(v) || v.trim() !== v || /(^|[\\/])\.\.([\\/]|$)/.test(v))) return null;
+  return { edit, paths };
+}
+
+export class Delegation {
+  #grant = null;
+  #pending = new WeakMap();
+  #turns = new WeakMap();
+  constructor(db, excluded = []) {
+    this.db = db;
+    this.excluded = excluded.map(dir => fs.realpathSync.native(dir));
+  }
+
+  #active(id) {
+    return this.db.listParticipantTokens({agent_id:'codex'}).some(t => t.id === id && t.agent_id === 'codex' && t.active);
+  }
+
+  configure({ tokenId, channel, root, mode, hours }) {
+    if (!Number.isSafeInteger(tokenId) || !this.#active(tokenId)) throw Error('Select an active scoped Codex token.');
+    if (typeof channel !== 'string' || !channel || !this.db.getChannel(channel) || this.db.getChannel(channel).archived) throw Error('Select an active channel.');
+    if (!['read','edit'].includes(mode) || ![1,4,8].includes(hours)) throw Error('Select access and duration.');
+    const folder = project(root);
+    if (this.excluded.some(dir => inside(dir, folder) || inside(folder, dir))) throw Error('Keep the Hub application and room data outside the project.');
+    this.#grant = Object.freeze({ tokenId, channel, root: folder, mode, expires: Date.now()+hours*3600000 });
+    return this.#grant;
+  }
+
+  revoke() { this.#grant = null; }
+  current() {
+    const grant = this.#grant;
+    if (grant && (grant.expires <= Date.now() || !this.#active(grant.tokenId))) this.revoke();
+    return this.#grant;
+  }
+
+  authorize(auth, args) {
+    const grant = this.current();
+    if (!grant || auth.actor !== 'api' || auth.boundAgent !== 'codex' || auth.tokenId !== grant.tokenId)
+      throw Error('Trusted delegation needs the scoped Codex token selected by the local owner.');
+    const { to, files, delegate: mode } = args;
+    if (args.channel !== grant.channel || !Array.isArray(to) || to.length !== 1 || !targets.has(to[0]))
+      throw Error('Choose the authorized channel and exactly one target, claude or gemini.');
+    if (mode !== 'read' && !(mode === 'edit' && grant.mode === 'edit')) throw Error('Access exceeds owner grant.');
+    if (!Array.isArray(files) || files.length < 1 || files.length > 12) throw Error('Name 1 to 12 existing source files.');
+    let approved;
+    try { approved = files.map(f => existingSource(grant.root,f)); } catch { /* reject below */ }
+    if (!approved || approved.includes(null)) throw Error('Only existing, non-sensitive, project-relative source files qualify.');
+    return { grant, worker: to[0], mode, approved };
+  }
+
+  bind(message, permit) {
+    if (permit && message.sender === 'codex' && message.channel === permit.grant.channel && message.meta?.scoped_token)
+      this.#pending.set(message, permit);
+  }
+
+  start(ctx, c, queued, overrides) {
+    const permit = this.#pending.get(ctx.msg);
+    if (!permit || permit.worker !== c.id) return;
+    this.#pending.delete(ctx.msg);
+    if (queued.overrideText != null || ctx.hop || ctx.planMode || overrides?.approvalMode || ctx.effectiveMode !== 'ask') return;
+    if (!['ask','auto_safe'].includes(c.approvalMode)) return;
+    if (c.id === 'claude' ? c.provider !== 'claude' : c.provider !== 'acp') return;
+    this.#turns.set(ctx, {...permit, remaining: 24, seq: ctx.msg.seq, body: ctx.msg.body});
+  }
+
+  check(ctx, c, p, cwd, readOnlyDirs) {
+    const turn = this.#turns.get(ctx);
+    if (!turn || c.id !== turn.worker || !turn.remaining || ctx.interrupted || ctx.planMode || ctx.effectiveMode !== 'ask') return null;
+    if (!['ask','auto_safe'].includes(c.approvalMode) || ctx.msg.seq !== turn.seq) return null;
+    try {
+      if (turn.grant !== this.current() || ctx.channel !== turn.grant.channel) return null;
+      const channel = this.db.getChannel(ctx.channel);
+      if (!channel || channel.archived) return null;
+      const message = this.db.getMessage(turn.seq);
+      if (!message || message.deleted_at || message.body !== turn.body || message.sender !== 'codex' || message.channel !== ctx.channel) return null;
+      const op = operation(c.id,p);
+      if (!op || (op.edit && turn.mode !== 'edit')) return null;
+      const paths = new Set(op.paths.map(v => path.resolve(cwd,v)));
+      if (paths.size !== 1) return null;
+      const [file] = paths;
+      const root = turn.grant.root;
+      const rel = path.relative(root,file);
+      if (!turn.approved.includes(file) || project(root) !== root || existingSource(root,rel) !== file) return null;
+      if (ctx.resolvedWorktreeCwd && !inside(project(ctx.resolvedWorktreeCwd),file)) return null;
+      for (const dir of readOnlyDirs) {
+        const pinned = path.resolve(cwd,dir);
+        if (inside(pinned,file) || (fs.existsSync(pinned) && inside(fs.realpathSync.native(pinned),file))) return null;
+      }
+      const result = evaluateAutoSafe(op.edit ? 'Edit' : 'Read', {file_path:file}, {allowedRoots:[root],readOnlyDirs,cwd});
+      if (!result.allow) return null;
+      turn.remaining--;
+      return { action: op.edit ? 'edit' : 'read', file: rel, seq: turn.seq, tokenId: turn.grant.tokenId };
+    } catch { return null; }
+  }
+}

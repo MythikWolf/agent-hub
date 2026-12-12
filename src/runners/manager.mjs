@@ -3236,6 +3236,7 @@ export class RunnerManager {
       tempImageFiles: [],
     };
     st.current = ctx;
+    this.runtime.delegation?.start(ctx, c, qItem, overrides);
     const view = {
       run_id: run.id,
       agent: c.id,
@@ -3689,6 +3690,22 @@ export class RunnerManager {
         });
         if (ctx.activity.length >= MAX_ACTIVITY) ctx.activity.shift();
         ctx.activity.push({ id: p.toolUseId || p.requestId, name: p.toolName, summary: `Blocked (plan mode): ${p.summary || p.toolName}`, status: 'error' });
+        this.#broadcast('run_activity', { run_id: ctx.run_id, activity: ctx.activity });
+        return;
+      }
+    }
+    // An owner's time-limited, file-specific grant is independent of Auto-Safe.
+    // The normal guard, plan, read-only and claim-drift checks above still apply.
+    if (!guard && ctx.session && targetSession === ctx.session) {
+      const allowed = this.runtime.delegation?.check(ctx, c, p, effectiveCwd, roDirs);
+      if (allowed) {
+        const sent = targetSession.respondPermission(p.requestId, { behavior: 'allow', always: false });
+        this.#recordRunEvent(st, 'delegated_permission', { ...allowed, worker: c.id, sent: Boolean(sent) });
+        if (ctx.activity.length >= MAX_ACTIVITY) ctx.activity.shift();
+        ctx.activity.push({
+          id: p.toolUseId || p.requestId, name: p.toolName, status: sent ? 'ok' : 'error',
+          summary: 'Codex delegation #' + allowed.seq + ' · ' + allowed.action + ' ' + allowed.file,
+        });
         this.#broadcast('run_activity', { run_id: ctx.run_id, activity: ctx.activity });
         return;
       }

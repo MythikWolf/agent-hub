@@ -584,6 +584,9 @@ export class AcpSession extends EventEmitter {
       this.emit('permission', {
         requestId: key,
         toolName: norm.toolName,
+        acpKind: params.toolCall?.kind,
+        acpLocations: Array.isArray(params.toolCall?.locations) ? params.toolCall.locations.map(l => l?.path) : [],
+        acpOnce: options.some(o => o?.kind === 'allow_once'),
         input: norm.input,
         summary: norm.summary,
         reason: params.toolCall?.title || '',

@@ -10137,6 +10137,40 @@ function renderScopedTokensUI() {
   list.innerHTML = renderScopedTokensList(state.scopedTokens);
 }
 
+async function loadDelegation() {
+  const panel = $('delegationPanel');
+  if (!panel) return;
+  try {
+    const { grant } = await api('/api/delegation');
+    const tokens = state.scopedTokens.filter(t => t.active && t.agent_id === 'codex');
+    const menu = $('delegationToken');
+    menu.replaceChildren(new Option('Choose a scoped Codex token', ''));
+    for (const t of tokens) menu.add(new Option('#' + t.id + ' ' + (t.label || 'codex'), String(t.id)));
+    const channel = state.channel;
+    $('delegationGrant').textContent = (grant ? 'Replace grant for #' : 'Grant for #') + channel;
+    $('delegationGrant').disabled = !tokens.length;
+    $('delegationRevoke').disabled = !grant;
+    $('delegationStatus').textContent = grant
+      ? 'Codex token #' + grant.tokenId + ' · #' + grant.channel + ' · ' + grant.root + ' · ' + grant.mode + ' until ' + new Date(grant.expires).toLocaleString()
+      : tokens.length ? 'Off. Choose a token and the smallest folder needed.' : 'Off. Generate a scoped token for @codex first.';
+    async function change(method, body) {
+      $('delegationError').textContent = '';
+      try {
+        await api('/api/delegation', { method, ...(body ? { body: JSON.stringify(body) } : {}) });
+        await loadDelegation();
+      } catch (err) { $('delegationError').textContent = err.message; }
+    }
+    $('delegationForm').onsubmit = e => {
+      e.preventDefault();
+      if (channel !== state.channel) return loadDelegation();
+      return change('POST', { tokenId: Number(menu.value), channel, root: $('delegationRoot').value.trim(),
+        mode: $('delegationMode').value, hours: Number($('delegationHours').value) });
+    };
+    $('delegationRevoke').onclick = () => change('DELETE');
+    panel.classList.remove('hidden');
+  } catch { panel.classList.add('hidden'); }
+}
+
 async function loadScopedTokens() {
   const sec = $('scopedTokensSection');
   const details = $('scopedTokensDetails');
@@ -10147,6 +10181,7 @@ async function loadScopedTokens() {
     sec.classList.remove('hidden');
     details?.classList.remove('hidden');
     renderScopedTokensUI();
+    await loadDelegation();
   } catch {
     sec.classList.add('hidden');
     details?.classList.add('hidden');
