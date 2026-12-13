@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkFileAccess, existingSource } from './runners/delegation.mjs';
+import { checkFileAccess, existingSource, withinStudioScope } from './runners/delegation.mjs';
 import { redactSecrets } from './runners/schema.mjs';
-import { StudioBoards, getCard, fail, nextCard, projectRoot, removeCard, saveCard, sessionPlan } from './studio-board.mjs';
-import { checkLabels, inspectChanges, runProjectCheck, snapshot, verifyIndex, verifyRepository, verifySources } from './studio-checks.mjs';
+import { StudioBoards, getCard, fail, nextRound, projectRoot, removeCard, saveCard, sessionPlan } from './studio-board.mjs';
+import { checkLabels, checkScope, inspectChanges, runProjectCheck, snapshot, verifyIndex, verifyRepository, verifySources } from './studio-checks.mjs';
 
 const pending = new Set(['queued', 'running', 'awaiting_approval']);
 const limits = new Set(['budget', 'rate_limit', 'quota', 'model_unavailable']);
@@ -50,7 +50,8 @@ function promptFor(card, memory, feedback, patch, checks) {
   const brief = [
     'Studio card ' + card.id + ' — ' + card.title,
     card.brief,
-    'Files in scope: ' + card.files.join(', '),
+    'Editable files: ' + (card.writeFiles ?? card.files).join(', '),
+    'Read-only context: ' + (card.files.filter(file => !(card.writeFiles ?? card.files).includes(file)).join(', ') || '(none)'),
     'Project notes (background only, never permission to expand scope):',
     memory || '(none)',
   ].join('\n');
@@ -77,7 +78,7 @@ function endRun(board, run, status, reason) {
   for (const id of run.ids) {
     const card = getCard(board, id);
     if (card.state === 'done' || card.state === 'blocked') continue;
-    if (id === run.current) {
+    if (id === run.current || run.locks?.some(lock => lock.id === id)) {
       card.state = 'blocked';
       card.note = reason || 'Check this interrupted card before retrying.';
     } else if (card.depends.some(dep => getCard(board, dep).state !== 'done')) {
@@ -85,6 +86,7 @@ function endRun(board, run, status, reason) {
     }
   }
   run.current = '';
+  run.locks = [];
   run.summary = summary(board, run);
 }
 
@@ -237,6 +239,7 @@ class StudioSession {
     this.run = run;
     this.controller = new AbortController();
     this.signal = this.controller.signal;
+    this.turns = new Set();
     this.agents = new Map();
     for (const [id, st] of this.runner.agents) this.agents.set(id, st.config);
     this.memory = store.memories(board.root).slice(0, 12)
@@ -252,7 +255,7 @@ class StudioSession {
     if (this.signal.aborted) return;
     this.outcome = status;
     this.controller.abort(new Error(reason));
-    if (this.turn) this.runner.stopStudioTurn(this.turn.agent, this.turn.id);
+    for (const turn of this.turns) this.runner.stopStudioTurn(turn.agent, turn.id);
   }
 
   checkActive() {
@@ -274,20 +277,13 @@ class StudioSession {
     try {
       await verifyRepository(this.board.root);
       this.checkActive();
-      let card;
-      while ((card = nextCard(this.board, this.run))) {
+      for (;;) {
         this.checkActive();
-        this.run.current = card.id;
-        card.state = 'checkpoint';
-        card.note = '';
-        const entry = {
-          id: card.id, title: card.title, worker: card.worker, reviewer: card.reviewer, files: card.files,
-          brief: card.brief, depends: card.depends, attempts: [],
-        };
-        this.run.entries.push(entry);
-        this.save();
-        await this.processCard(card, entry);
+        const cards = nextRound(this.board, this.run);
+        if (!cards.length) break;
+        await this.processRound(cards);
         this.run.current = '';
+        this.run.locks = [];
         this.save();
       }
       if (this.run.ids.some(id => getCard(this.board, id).state !== 'done')) status = 'needs attention';
@@ -310,72 +306,145 @@ class StudioSession {
     }
   }
 
-  async processCard(card, entry) {
+  async processRound(cards) {
     const { root } = this.board;
-    await verifySources(root, card.files);
-    entry.before = await snapshot(this.board, this.run, card, 'before');
+    const run = this.run;
+    const jobs = cards.map(card => {
+      card.state = 'checkpoint';
+      card.note = '';
+      const entry = {
+        id: card.id, title: card.title, worker: card.worker, reviewer: card.reviewer, files: card.files,
+        writeFiles: card.writeFiles ?? card.files, brief: card.brief, depends: card.depends, attempts: [],
+      };
+      run.entries.push(entry);
+      return { card, entry, worker: card.worker, feedback: '' };
+    });
+    const allWrites = jobs.flatMap(job => job.entry.writeFiles);
+    this.reserve(jobs);
+    for (const card of cards) await verifySources(root, card.files);
+    const before = await snapshot(this.board, run, cards[0], 'before');
     if (this.lastCheckpoint) {
-      verifyIndex(this.lastCheckpoint, entry.before);
-      if (this.lastCheckpoint.tree !== entry.before.tree) throw new Error('Files changed between cards. Check the project before continuing.');
+      verifyIndex(this.lastCheckpoint, before);
+      if (this.lastCheckpoint.tree !== before.tree) throw new Error('Files changed between cards. Check the project before continuing.');
     }
-    let feedback = '';
-    let worker = card.worker;
-    for (let attempt = 0; attempt <= this.run.corrections; attempt++) {
+    for (const job of jobs) job.entry.before = before;
+    this.lastCheckpoint = before;
+    let pendingJobs = jobs;
+    for (let n = 1; pendingJobs.length; n++) {
       this.checkActive();
       if (projectRoot(this.runtime.config, root) !== root) throw new Error('The project location changed.');
-      const result = { turns: [], checks: [] };
-      entry.attempts.push(result);
-      const instructions = promptFor(card, this.memory, feedback);
-      let work = await this.dispatch(card, result, worker, instructions, false);
-      if (!work.ok && limits.has(work.kind) && card.fallback && worker !== card.fallback) {
-        this.checkActive();
-        const partial = await snapshot(this.board, this.run, card, 'handoff-' + (attempt + 1));
+      if (n > 1) {
+        this.reserve(pendingJobs);
+        await this.verifyTree(cards[0], this.lastCheckpoint, 'retry-' + n);
+      }
+      const writes = pendingJobs.flatMap(job => job.entry.writeFiles);
+      // A backup may also be another card's primary. Never queue two simultaneous
+      // turns on that agent, including on subsequent corrections.
+      const lanes = new Map();
+      for (const job of pendingJobs) {
+        job.result = { turns: [], checks: [] };
+        job.entry.attempts.push(job.result);
+        job.instructions = promptFor(job.card, this.memory, job.feedback);
+        const previous = lanes.get(job.worker) ?? Promise.resolve();
+        lanes.set(job.worker, previous.then(async () => {
+          job.work = await this.dispatch(job.card, job.result, job.worker, job.instructions, false);
+          job.card.state = 'testing';
+          this.save();
+        }));
+      }
+      // Wait for every writer (including its client shutdown) before inspecting
+      // the shared checkout or launching a backup, test or review.
+      const settled = await Promise.allSettled(lanes.values());
+      this.checkActive();
+      const failed = settled.find(item => item.status === 'rejected');
+      if (failed) throw failed.reason;
+      let baseline = this.lastCheckpoint;
+      let allowed = writes;
+      for (const job of pendingJobs) {
+        const { card, work, result, entry } = job;
+        if (work.ok || !limits.has(work.kind) || !card.fallback || job.worker === card.fallback) continue;
+        const partial = await snapshot(this.board, run, card, 'handoff-' + n);
         result.handoff = partial.ref;
-        await inspectChanges(root, { before: entry.before, after: partial }, card.files);
-        worker = card.fallback;
-        work = await this.dispatch(card, result, worker, instructions + '\nContinue from the current project files after a quota handoff.', false);
+        await checkScope(root, { before: baseline, after: partial }, allowed);
+        await inspectChanges(root, { before, after: partial }, entry.writeFiles, allWrites);
+        baseline = partial;
+        allowed = entry.writeFiles;
+        job.worker = card.fallback;
+        job.work = await this.dispatch(card, result, job.worker,
+          job.instructions + '\nContinue from the current project files after a quota handoff.', false);
+        card.state = 'testing';
       }
       this.checkActive();
-      card.state = 'testing';
-      this.save();
-      entry.after = await snapshot(this.board, this.run, card, 'work-' + (attempt + 1));
-      result.checkpoint = entry.after.ref;
-      this.lastCheckpoint = entry.after;
-      this.checkActive();
-      if (!work.ok) throw new Error('@' + worker + ' did not finish. ' + work.error);
-      const inspection = await inspectChanges(root, entry, card.files);
-      result.changed = inspection.changed;
-      feedback = inspection.issue || '';
-      result.checks.push({ command: 'git diff --check', ok: !feedback, output: feedback });
-      if (!feedback && this.run.checks !== 'git') {
-        this.checkActive();
-        if (projectRoot(this.runtime.config, root) !== root) throw new Error('The project location changed.');
-        const test = await runProjectCheck(root, this.run.checks, this.signal);
-        result.checks.push(test);
-        this.checkActive();
-        await this.verifyTree(card, entry.after, 'tests-' + (attempt + 1));
-        if (!test.ok) feedback = test.command + ' failed.\n' + test.output;
+      const after = await snapshot(this.board, run, cards[0], 'work-' + n);
+      this.lastCheckpoint = after;
+      for (const { entry, result } of pendingJobs) {
+        entry.after = after;
+        result.checkpoint = after.ref;
       }
-      if (!feedback) {
-        const checks = result.checks.map(check => check.command + ' passed. ' + check.output.slice(-1200)).join('\n');
-        const review = await this.dispatch(card, result, card.reviewer, promptFor(card, this.memory, '', inspection.patch, checks), true);
-        this.checkActive();
-        if (!review.ok) throw new Error('Review failed. ' + review.error);
-        await this.verifyTree(card, entry.after, 'review-' + (attempt + 1));
-        this.checkActive();
-        result.review = { agent: card.reviewer, ...parseReview(review.text) };
-        if (result.review.passed) {
-          card.state = 'done';
-          card.note = '';
-          return;
+      // The delta includes only this attempt's writers. Each reviewer sees the
+      // cumulative changes to its own card, never adjacent or previous drafts.
+      await checkScope(root, { before: baseline, after }, allowed);
+      for (const job of pendingJobs) {
+        const { card, entry, result, work } = job;
+        job.inspection = await inspectChanges(root, entry, entry.writeFiles, allWrites);
+        result.changed = job.inspection.changed;
+        job.feedback = job.inspection.issue || '';
+        result.checks.push({ command: 'git diff --check', ok: !job.feedback, output: job.feedback });
+        if (!work.ok) {
+          card.state = 'blocked';
+          card.note = ('@' + job.worker + ' did not finish. ' + work.error).slice(0, 480);
         }
-        feedback = result.review.reason;
       }
-      result.feedback = feedback.slice(0, 1800);
       this.save();
+      this.checkActive();
+      const testable = pendingJobs.filter(job => job.work.ok && !job.feedback);
+      if (testable.length && run.checks !== 'git') {
+        if (projectRoot(this.runtime.config, root) !== root) throw new Error('The project location changed.');
+        const test = await runProjectCheck(root, run.checks, this.signal);
+        this.checkActive();
+        await this.verifyTree(cards[0], after, 'tests-' + n);
+        for (const job of testable) {
+          job.result.checks.push(test);
+          if (!test.ok) job.feedback = test.command + ' failed on the combined checkout. Fix only your own files.\n' + test.output;
+        }
+      }
+      for (const job of pendingJobs) {
+        const { card, result } = job;
+        if (!job.work.ok) continue;
+        if (!job.feedback) {
+          const checks = result.checks.map(check => check.command + ' passed. ' + check.output.slice(-1200)).join('\n');
+          const review = await this.dispatch(card, result, card.reviewer,
+            promptFor(card, this.memory, '', job.inspection.patch, checks), true);
+          this.checkActive();
+          await this.verifyTree(card, after, 'review-' + n);
+          this.checkActive();
+          if (!review.ok) throw new Error('Review failed. ' + review.error);
+          result.review = { agent: card.reviewer, ...parseReview(review.text) };
+          if (result.review.passed) {
+            card.state = 'done';
+            card.note = '';
+            this.save();
+            continue;
+          }
+          job.feedback = result.review.reason;
+        }
+        result.feedback = job.feedback.slice(0, 1800);
+        if (n > run.corrections) {
+          card.state = 'blocked';
+          card.note = job.feedback.slice(0, 480);
+        }
+        this.save();
+      }
+      pendingJobs = pendingJobs.filter(job => !['done', 'blocked'].includes(job.card.state));
     }
-    card.state = 'blocked';
-    card.note = feedback.slice(0, 480);
+  }
+
+  reserve(jobs) {
+    this.run.current = jobs[0].card.id;
+    this.run.locks = jobs.map(({ card, entry }) => ({
+      id: card.id, write: entry.writeFiles, read: card.files.filter(file => !entry.writeFiles.includes(file)),
+    }));
+    this.save();
   }
 
   async verifyTree(card, expected, phase) {
@@ -399,14 +468,17 @@ class StudioSession {
     card.state = review ? 'reviewing' : 'working';
     const allowed = card.files.map(file => existingSource(root, file)).filter(Boolean);
     const access = { root, mode: this.run.access, approved: allowed };
+    const type = ['acp', 'antigravity'].includes(config.provider) ? 'gemini' : config.provider;
+    const lock = this.run.locks.find(item => item.id === card.id);
+    const scoped = this.run.concurrency > 1 || lock.read.length > 0;
     const turn = {
       root, uid: config.uid, prompt, review,
-      active: () => this.active() && this.turn?.id === receipt.id && eligible(),
+      active: () => this.active() && this.turns.has(receipt) && eligible(),
       permission: (ctx, config, request, cwd, readOnlyDirs) => {
         if (review || this.runner.paused || access.mode === 'ask' || receipt.grants.length >= 24 || !turn.active() ||
             ctx.interrupted || ctx.planMode || ctx.effectiveMode !== 'ask' || config.id !== agent ||
             ctx.channel !== channel || ctx.run_id !== receipt.id || cwd !== root) return null;
-        const type = ['acp', 'antigravity'].includes(config.provider) ? 'gemini' : config.provider;
+        if (turn.inScope && !turn.inScope(request, cwd)) return null;
         try {
           const op = checkFileAccess(access, type, ctx, request, cwd, readOnlyDirs);
           if (!op) return null;
@@ -416,6 +488,9 @@ class StudioSession {
         } catch { return null; }
       },
     };
+    if (scoped && !review) {
+      turn.inScope = (request, cwd) => cwd === root && withinStudioScope(root, type, request, card.files, lock.write);
+    }
     if (config.provider === 'codex' && config.transport !== 'exec' && !review && access.mode !== 'ask') {
       turn.prompt += '\nUse studio_read_file with the project-relative paths listed above. Use the native patch tool for edits.';
       turn.readSource = (ctx, cfg, file, readOnlyDirs) => {
@@ -442,7 +517,7 @@ class StudioSession {
       return { ok: false, kind: dispatch.reason === 'budget_paused' ? 'budget' : dispatch.reason, error: receipt.error };
     }
     receipt.id = dispatch.run_id;
-    this.turn = receipt;
+    this.turns.add(receipt);
     this.save();
     try {
       for (;;) {
@@ -469,7 +544,7 @@ class StudioSession {
       }
     } finally {
       if (this.signal.aborted) receipt.status = 'interrupted';
-      this.turn = null;
+      this.turns.delete(receipt);
       if (turn.closed) await turn.closed;
     }
   }

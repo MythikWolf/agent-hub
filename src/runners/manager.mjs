@@ -3729,6 +3729,12 @@ export class RunnerManager {
       });
       return;
     }
+    if (ctx.studio?.inScope && !ctx.studio.inScope(p, effectiveCwd)) {
+      targetSession?.respondPermission(p.requestId, {
+        behavior: 'deny', message: 'Studio file lock. Use a native file tool on one assigned path. Only edit files reserved for this card.',
+      });
+      return;
+    }
     if (p.toolName === 'ExitPlanMode' && c.autoAcceptPlan && !ctx.studio) {
       targetSession?.respondPermission(p.requestId, { behavior: 'allow' });
       ctx.activity.push({ id: p.toolUseId || p.requestId, name: 'plan', summary: 'Plan auto-accepted', status: 'ok' });

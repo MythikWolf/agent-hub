@@ -93,6 +93,8 @@ export function saveCard(board, data, agents) {
     depends: uniqueList(data.depends, 50, 'dependencies'),
     state: 'ready', note: '',
   };
+  card.writeFiles = data.writeFiles === undefined ? card.files : validateFiles(board.root, data.writeFiles);
+  if (card.writeFiles.some(file => !card.files.includes(file))) fail('Every editable file must be in scope.');
   if (current) Object.assign(current, card);
   else board.cards.push(card);
   verifyDependencies(board);
@@ -125,15 +127,31 @@ export function sessionPlan(board, body) {
     access: choice(body.access, ['ask', 'read', 'edit'], 'permission level'),
     checks: choice(body.checks, Object.keys(checkLabels), 'test command'),
     corrections: choice(body.corrections, [0, 1, 2], 'correction limit'),
-    entries: [], current: '', ended: null,
+    concurrency: choice(body.concurrency === undefined ? 1 : body.concurrency, [1, 2, 3], 'worker limit'),
+    entries: [], current: '', locks: [], ended: null,
   };
 }
 
-export function nextCard(board, run) {
+// Select and reserve a whole round synchronously. Legacy cards own every file.
+export function nextRound(board, run) {
   const order = { high: 0, normal: 1, low: 2 };
-  return board.cards.filter(card => run.ids.includes(card.id) && card.state === 'ready' &&
+  const ready = board.cards.filter(card => run.ids.includes(card.id) && card.state === 'ready' &&
     card.depends.every(dep => getCard(board, dep).state === 'done'))
-    .sort((a, b) => order[a.priority] - order[b.priority])[0];
+    .sort((a, b) => order[a.priority] - order[b.priority]);
+  const selected = [];
+  const readers = new Set();
+  const writers = new Set();
+  const key = file => file.replaceAll('\\', '/').normalize().toLowerCase();
+  for (const card of ready) {
+    if (selected.some(other => other.worker === card.worker)) continue;
+    const write = card.writeFiles ?? card.files;
+    if (card.files.some(file => writers.has(key(file))) || write.some(file => readers.has(key(file)))) continue;
+    selected.push(card);
+    for (const file of card.files) readers.add(key(file));
+    for (const file of write) writers.add(key(file));
+    if (selected.length === run.concurrency) break;
+  }
+  return selected;
 }
 
 export class StudioBoards {

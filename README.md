@@ -2,7 +2,7 @@
 
 **[Download Studio for Windows](https://github.com/MythikWolf/agent-hub/releases/latest)** · [Studio guide](./docs/STUDIO.md) · [Version history](./CHANGELOG.md) · [Original Agent Hub](https://github.com/ichikuruma22-star/agent-hub)
 
-Give a channel a Git project and a backlog. Pick a worker, a reviewer and the tests for each session. Studio runs eligible cards in order, saves checkpoints, sends failures back for correction and keeps a report for the morning.
+Give a channel a Git project and a backlog. Pick a worker, a reviewer and the tests for each session. Studio runs up to three workers in parallel with file locks, saves checkpoints, sends failures back for correction and keeps a report for the morning.
 
 [![Studio cards with priorities, workers and prerequisites](./docs/studio-board.png)](./docs/STUDIO.md)
 

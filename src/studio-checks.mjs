@@ -130,16 +130,26 @@ export async function snapshot(board, run, card, phase) {
 
 // Diff the two hidden refs by immutable object ID, including untracked work.
 // The owner's pre-existing changes are in the first snapshot, outside this diff.
-export async function inspectChanges(root, entry, files) {
+export async function checkScope(root, entry, files) {
   verifyIndex(entry.before, entry.after);
   const range = [entry.before.oid, entry.after.oid, '--'];
   const base = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames'];
   const names = await execGit([...base, '--name-only', '-z', ...range], root);
   if (!names.ok) throw new Error('Could not inspect checkpoint files.');
   const changed = names.stdout.split('\0').filter(Boolean);
-  if (!changed.length) return { changed, issue: 'No file changes since the starting checkpoint.' };
+
   const unexpected = changed.filter(name => !files.includes(name));
   if (unexpected.length) throw new Error('Changes outside the card require owner review: ' + unexpected.slice(0, 8).join(', '));
+  return changed;
+}
+
+// Validate the whole round before extracting a single worker's cumulative patch.
+// Literal pathspecs prevent brackets in source names from widening the diff.
+export async function inspectChanges(root, entry, files, roundFiles = files) {
+  const changed = (await checkScope(root, entry, roundFiles)).filter(file => files.includes(file));
+  if (!changed.length) return { changed, issue: 'No file changes since the starting checkpoint.' };
+  const range = [entry.before.oid, entry.after.oid, '--', ...changed.map(name => ':(literal)' + name)];
+  const base = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames'];
   const whitespace = await execGit([...base, '--check', ...range], root);
   if (!whitespace.ok) {
     return { changed, issue: redactSecrets(whitespace.stdout || whitespace.stderr || 'Git whitespace check failed.').slice(0, 2000) };

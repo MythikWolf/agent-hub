@@ -8,6 +8,7 @@ import { EventEmitter, once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createHubServer } from '../src/server.mjs';
 import { codexUpdatePath } from '../src/runners/adapters/codex-app-server.mjs';
+import { nextRound } from '../src/studio-board.mjs';
 import { runProjectCheck } from '../src/studio-checks.mjs';
 
 const channel = 'general';
@@ -460,4 +461,114 @@ test('Studio Codex worker reads only its assigned source during the live grant',
   await f.request('stop',{runId:active});
   assert.equal(read('counter.mjs'),null);
   await f.finish();
+});
+
+const parallelPlan = { ...plan, ids: ['S-1', 'S-2', 'S-3'], concurrency: 3 };
+const owners = ['claude', 'gemini', 'other'];
+const targets = ['counter.mjs', 'left[1].mjs', 'right.mjs'];
+
+async function parallelBoard(f) {
+  for (const [i, file] of targets.entries()) {
+    if (i) fs.writeFileSync(path.join(f.root, file), '// draft\n');
+    await f.request('card', {
+      ...card, worker: owners[i], reviewer: owners[(i + 1) % 3],
+      files: [file, 'existing.txt'], writeFiles: [file],
+    });
+  }
+}
+
+test('Studio holds three concurrent write locks, shares reads and isolates reviews and retries', { timeout: 30000 }, async t => {
+  const ready = Promise.withResolvers();
+  let reviewed = 0;
+  const f = await fixture(t, (turn, count) => {
+    if (count <= 3) {
+      if (count === 3) ready.resolve();
+      return;
+    }
+    if (turn.prompt.includes('STUDIO_PASS')) {
+      reviewed++;
+      return turn.done(reviewed === 2 ? 'STUDIO_CHANGES\nCorrect the left draft.' : 'STUDIO_PASS\nPatch is scoped.');
+    }
+    fs.appendFileSync(path.join(turn.root, targets[1]), '// corrected\n');
+    turn.done('Corrected');
+  });
+  await parallelBoard(f);
+  await f.request('start', { ...parallelPlan, concurrency: 4 }, 400);
+  await f.request('start', parallelPlan);
+  await ready.promise;
+  const live = await f.request();
+  assert.deepEqual(live.report.locks.map(lock => lock.write), targets.map(file => [file]));
+  assert.ok(live.board.cards.every(c => c.state === 'working'));
+  const { session } = f.turns.find(turn => turn.agent === 'claude');
+  session.emit('permission', { requestId: 'read', toolName: 'Read', input: { file_path: 'existing.txt' } });
+  for (const file of ['existing.txt', targets[1], targets[0]]) {
+    session.emit('permission', { requestId: file, toolName: 'Edit',
+      input: { file_path: file, old_string: 'value', new_string: 'new' } });
+  }
+  assert.deepEqual(session.responses.map(r => r.behavior), ['allow', 'deny', 'deny', 'allow']);
+  for (const turn of f.turns.slice(0, 3)) {
+    const i = owners.indexOf(turn.agent);
+    fs.writeFileSync(path.join(f.root, targets[i]), 'export const value = ' + (i + 1) + ';\n');
+    turn.done('Changed');
+  }
+  const { report } = await f.finish();
+  assert.equal(report.status, 'completed', report.reason);
+  assert.deepEqual(report.locks, []);
+  assert.deepEqual(report.entries.map(e => e.attempts.length), [1, 2, 1]);
+  assert.equal(f.turns[6].agent, 'gemini');
+  const reviews = f.turns.filter(turn => turn.prompt.includes('STUDIO_PASS'));
+  assert.equal(reviews.length, 4);
+  for (const [i, review] of reviews.entries()) {
+    const own = targets[i === 3 ? 1 : i];
+    assert.ok(review.prompt.includes('diff --git a/' + own));
+    assert.equal(review.prompt.match(/diff --git/g).length, 1);
+  }
+  assert.deepEqual(report.entries.map(e => e.attempts.at(-1).changed), targets.map(file => [file]));
+  assert.equal(new Set(report.entries.map(e => e.attempts[0].checks[1].elapsed)).size, 1);
+});
+
+test('Studio revokes all running workers on stop, leaves queued work ready and releases locks', { timeout: 15000 }, async t => {
+  const ready = Promise.withResolvers();
+  const f = await fixture(t, (_, count) => { if (count === 2) ready.resolve(); });
+  await parallelBoard(f);
+  const { active } = await f.request('start', { ...parallelPlan, concurrency: 2 });
+  await ready.promise;
+  await f.request('stop', { runId: active });
+  const { report, board } = await f.finish();
+  assert.deepEqual(board.cards.map(c => c.state), ['blocked', 'blocked', 'ready']);
+  assert.deepEqual(report.locks, []);
+  assert.equal(f.turns.length, 2);
+  assert.ok(f.turns.every(turn => turn.session.stopped));
+});
+
+test('Studio waits for exclusive paths, readers, dependencies and repeated workers', () => {
+  const cards = [
+    ['a', ['main.js', 'shared.js'], ['main.js']],
+    ['b', ['MAIN.js']],
+    ['c', ['other.js', 'main.js'], ['other.js']],
+    ['d', ['shared.js']],
+    ['a', ['free.js']],
+    ['e', ['later.js'], undefined, ['S-1']],
+    ['f', ['open.js', 'shared.js'], ['open.js']],
+  ].map(([worker, files, writeFiles, depends = []], i) => ({
+    ...card, id: 'S-' + (i + 1), state: 'ready', worker, files, writeFiles, depends,
+  }));
+  const next = () => nextRound({ cards }, { ids: cards.map(c => c.id), concurrency: 3 }).map(c => c.id);
+  assert.deepEqual(next(), ['S-1', 'S-7']);
+  cards[0].state = 'done';
+  assert.deepEqual(next(), ['S-2', 'S-4', 'S-5']);
+});
+
+test('Studio rejects invalid write subsets and detects unmediated context edits across a round', async t => {
+  const f = await fixture(t, turn => {
+    if (turn.agent === 'claude') fs.appendFileSync(path.join(turn.root, 'existing.txt'), 'unexpected');
+    turn.done('Finished');
+  });
+  await f.request('card', { ...card, writeFiles: ['existing.txt'] }, 400);
+  await f.request('card', { ...card, writeFiles: [] }, 400);
+  await parallelBoard(f);
+  await f.request('start', parallelPlan);
+  const { report } = await f.finish();
+  assert.match(report.reason, /outside the card.*existing.txt/);
+  assert.deepEqual(report.locks, []);
 });

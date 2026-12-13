@@ -65,6 +65,10 @@ function dependencyText(card, cards) {
   return waiting.length ? 'Waiting for ' + waiting.join(', ') : '';
 }
 
+function scopeLabel(card, file) {
+  return (card.writeFiles ?? card.files).includes(file) ? 'Edit ' + file : 'Read ' + file;
+}
+
 function cardRow(card, data) {
   const waiting = card.state === 'ready' ? dependencyText(card, data.board.cards) : '';
   const state = waiting ? 'waiting' : card.state;
@@ -78,7 +82,7 @@ function cardRow(card, data) {
     </summary>
     <div class="studio-card-detail">
       <p>${esc(card.brief)}</p>
-      <div class="studio-files">${card.files.map(file => `<code>${esc(file)}</code>`).join('')}</div>
+      <div class="studio-files">${card.files.map(file => `<code>${esc(scopeLabel(card, file))}</code>`).join('')}</div>
       <small>${card.priority} priority${card.depends.length ? ' · After ' + card.depends.join(', ') : ''}</small>
       ${card.note && !waiting ? `<p class="studio-issue">${esc(card.note)}</p>` : ''}
       ${data.active || data.archived ? '' : `<div class="studio-actions">
@@ -97,11 +101,12 @@ function boardView(data) {
   const done = cards.filter(c => c.state === 'done');
   const remaining = cards.filter(c => c.state !== 'done');
   const ready = remaining.filter(c => c.state === 'ready');
-  const current = active && report?.current;
-  const receipt = current && report.entries.at(-1)?.attempts.at(-1)?.turns.at(-1);
-  const waiting = receipt?.status === 'awaiting_approval';
+  const locked = active ? (report?.locks?.map(lock => lock.id) ?? [report?.current].filter(Boolean)) : [];
+  const receipts = locked.map(id => report.entries.find(e => e.id === id)?.attempts.at(-1)?.turns.at(-1));
+  const waiting = receipts.some(receipt => receipt?.status === 'awaiting_approval');
+  const activity = locked.map((id, i) => id + (receipts[i] ? ' @' + receipts[i].agent : '')).join(' · ');
   const ordered = remaining.sort((a,b) => {
-    const weight = c => c.id === current ? -1 : c.state === 'blocked' ? 0 : dependencyText(c, cards) ? 4 :
+    const weight = c => locked.includes(c.id) ? -1 : c.state === 'blocked' ? 0 : dependencyText(c, cards) ? 4 :
       ({high: 1, normal: 2, low: 3})[c.priority];
     return weight(a) - weight(b);
   });
@@ -113,7 +118,7 @@ function boardView(data) {
     <div class="studio-line">${controls}</div></div>
     ${archived ? '<p class="studio-notice">This room is archived.</p>' : ''}
     ${active ? `<div class="studio-banner"><div><strong>${waiting ? 'Approval needed' : 'Session running'}</strong>
-      <small>${current || 'Starting'}${receipt ? ' · @' + esc(receipt.agent) : ''} · ${esc(report.access)} access · Ends ${stamp(report.expires)}</small></div>
+      <small>${esc(activity || 'Starting')} · ${report.concurrency || 1} max · ${esc(report.access)} access · Ends ${stamp(report.expires)}</small></div>
       ${waiting ? button('approvals','Review request','shield',true) : button('reports','Live report','activity')}</div>` :
       report ? `<div class="studio-banner"><div><strong>Last session · ${esc(report.status)}</strong><small>${stamp(report.started)} · ${report.entries.length} of ${report.ids.length} cards attempted</small></div>${button('reports','View report','list')}</div>` : ''}
     ${!active && !staffed && !archived ? `<div class="studio-banner"><p>Enable a worker with edit access and a second managed agent to review.</p>${button('agents','Configure agents','settings')}</div>` : ''}
@@ -139,8 +144,10 @@ function cardForm(data, item) {
     ${select('fallback','Backup on quota',[['','None'], ...workers],item?.fallback)}
     ${select('priority','Priority',[['high','High'],['normal','Normal'],['low','Low']],item?.priority || 'normal')}
     </div>
-    <label>Files in scope<textarea name="files" class="field-textarea" rows="3" required placeholder="src/main.js&#10;test/main.test.js">${esc(item?.files.join('\n'))}</textarea>
-    <small>One project-relative source path per line, up to 12. Changes Git detects outside this list stop the session.</small></label>
+    <label>Editable files<textarea name="files" class="field-textarea" rows="3" required placeholder="src/main.js&#10;test/main.test.js">${esc((item?.writeFiles ?? item?.files)?.join('\n'))}</textarea>
+    <small>Studio reserves each of these files for this worker.</small></label>
+    <label>Read-only context<textarea name="context" class="field-textarea" rows="2" placeholder="src/shared.js">${esc(item?.files.filter(file => !(item.writeFiles ?? item.files).includes(file)).join('\n'))}</textarea>
+    <small>Workers can share reads. Use one project-relative path per line, up to 12 files total.</small></label>
     ${others.length ? `<fieldset><legend>Wait for</legend>${others.map(c => `<label class="studio-choice"><input type="checkbox" name="depends" value="${c.id}" ${item?.depends.includes(c.id) ? 'checked' : ''}>${c.id} · ${esc(c.title)}</label>`).join('')}</fieldset>` : ''}
     ${footer('Save card')}
   </form>`;
@@ -153,16 +160,17 @@ function planForm(data) {
     <p>${esc(data.board.root)}</p>
     <fieldset><legend>Approved cards</legend>
     ${ready.map(c => `<label class="studio-choice"><input type="checkbox" value="${c.id}" name="ids" checked>
-      <span><strong>${c.id} · ${esc(c.title)}</strong><small>@${esc(c.worker)} → @${esc(c.reviewer)}${c.fallback ? ' · backup @' + esc(c.fallback) : ''} · ${esc(c.files.join(', '))}</small></span></label>`).join('')}
+      <span><strong>${c.id} · ${esc(c.title)}</strong><small>@${esc(c.worker)} → @${esc(c.reviewer)}${c.fallback ? ' · backup @' + esc(c.fallback) : ''} · ${esc(c.files.map(file => scopeLabel(c, file)).join(', '))}</small></span></label>`).join('')}
     </fieldset>
     <div class="studio-fields">
+      ${select('concurrency','Parallel workers',[[1,'1 · Sequential'],[2,'Up to 2'],[3,'Up to 3']], 1)}
       ${select('hours','Time limit',[[1,'1 hour'],[4,'4 hours'],[8,'8 hours · Overnight'],[12,'12 hours']], 1)}
       ${select('access','One-time file approvals',[['ask','Ask for each request'],['read','Read named files'],['edit','Read and edit named files']], 'ask')}
       ${select('checks','Verification after each attempt',Object.entries(data.checks), data.board.checks || 'git')}
       ${select('corrections','Correction limit per card',[[0,'None'],[1,'1 retry'],[2,'2 retries']],1)}
     </div>
     <p class="studio-notice" id="studioCommand"></p>
-    <p>Work runs in dependency order while the Hub is open and your computer is awake. Closing this panel keeps it running. The session ends when the queue finishes or time runs out.</p>
+    <p>Cards wait for dependencies, busy workers and conflicting files. Parallel workers use scoped native file tools. Studio runs tests once per round after all writers finish. Keep the Hub open and the computer awake. Closing this panel keeps it running. The session ends when the queue finishes or time runs out.</p>
     ${footer('Approve and start')}
   </form>`;
 }
@@ -217,7 +225,7 @@ function reportView(data) {
     </div>
     <section class="studio-box studio-report">
       <h3>${r.ended ? 'Session report' : 'Session in progress'}</h3>
-      <p>${stamp(r.started)} → ${stamp(r.ended || r.expires)} · ${esc(data.checks[r.checks])} · ${esc(r.access)} access</p>
+      <p>${stamp(r.started)} → ${stamp(r.ended || r.expires)} · ${r.concurrency || 1} worker limit · ${esc(data.checks[r.checks])} · ${esc(r.access)} access</p>
       ${r.summary ? `<pre>${esc(r.summary)}</pre>` : ''}
     </section>
     ${r.entries.map(entry => `<details class="studio-result" data-item="report-${entry.id}"><summary>
@@ -377,11 +385,12 @@ export function bindStudio({ channel, roomName, isOwner, agents, approvals, conn
     switch (event.target.dataset.form) {
       case 'project': return change('project', values);
       case 'card': return change('card', {
-        ...values, id: edit?.id, files: values.files.split(/\r?\n/), depends: fields.getAll('depends'),
+        ...values, id: edit?.id, writeFiles: values.files.split(/\r?\n/).filter(Boolean),
+        files: [values.files, values.context].join('\n').split(/\r?\n/).filter(line => line.trim()), depends: fields.getAll('depends'),
       });
       case 'remember': return change('remember', { ...values, noteId: edit?.id }, 'memory');
       case 'start': return change('start', {
-        ...values, hours: Number(values.hours), corrections: Number(values.corrections), ids: fields.getAll('ids'),
+        ...values, concurrency: Number(values.concurrency), hours: Number(values.hours), corrections: Number(values.corrections), ids: fields.getAll('ids'),
       });
     }
   });

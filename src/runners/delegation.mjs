@@ -117,6 +117,21 @@ function operation(worker, p) {
   return { edit, paths };
 }
 
+// In a shared round even a manual approval must respect other cards' locks.
+// This is a scope filter only. Approval still goes through the normal checks.
+export function withinStudioScope(root, worker, request, files, writeFiles) {
+  try {
+    const op = operation(worker, request);
+    if (!op) return false;
+    const paths = new Set(op.paths.map(file => path.resolve(root, file)));
+    if (paths.size !== 1) return false;
+    const [file] = paths;
+    const rel = path.relative(root, file).split(path.sep).join('/');
+    return (op.edit ? writeFiles : files).includes(rel) &&
+      existingSource(root, rel, { missingLeaf: op.edit }) === file;
+  } catch { return false; }
+}
+
 // Shared by token-scoped delegation and owner-started Studio turns. Each caller
 // revalidates its own lifetime and identity before checking a specific operation.
 export function checkFileAccess(turn, worker, ctx, p, cwd, readOnlyDirs) {

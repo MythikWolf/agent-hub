@@ -4,6 +4,11 @@ All notable changes to Agent Hub are documented here.
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-12
+
+- Run up to three independent assignments concurrently in Studio. Set editable files and shared read-only context per card. Conflicting cards, repeated workers and dependent tasks wait.
+- Check each round against a shared Git checkpoint, run project tests once and send a separate patch for each review. Stop, expiry and restart release the entire group of locks.
+
 ## [4.2.3] - 2026-12-12
 
 - Fix Windows command startup when a standalone Codex worker inherits a desktop session's registered-core marker. Keep sandbox permissions and network restrictions in force.
