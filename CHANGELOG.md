@@ -4,6 +4,10 @@ All notable changes to Agent Hub are documented here.
 
 ## [Unreleased]
 
+## [4.2.1] - 2026-12-12
+
+- Studio and delegated turns now recognize Gemini Neon edits that group multiple replacements for one approved file. Each pair must contain only a nonblank target and replacement. Requests that mix formats, change paths, or lack a one-time approval option still require review.
+
 ## [4.2.0] - 2026-12-12
 
 ### Agent Hub Studio

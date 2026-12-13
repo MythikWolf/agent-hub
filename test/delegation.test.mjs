@@ -119,6 +119,30 @@ test('Antigravity ACP edit validates both path spellings and only the native rep
   const ro=fixture(t,gemini,'read');
   assert.equal(ro.check({...acp,input:{Path:'hero.gd',Target:'day',Replacement:'dawn'}}),null);
 });
+test('Neon batch edits share one existing file and a single one-time grant', t => {
+  const {root,check}=fixture(t,gemini);
+  const file=path.join(root,'hero.gd').replaceAll('\\','/');
+  const pair={Target:'var day',Replacement:'var dawn'};
+  const Edits=[pair,{Target:'var dusk',Replacement:'var night'}];
+  const input={Path:file,paths:[file],Edits};
+  const request={...acp,acpLocations:[file],input};
+  assert.equal(check(request)?.action,'edit');
+  assert.equal(check({...request,input:{...input,Edits:[pair]}})?.action,'edit');
+  for(const item of [null,[],{},'text',{Target:'day'}, {...pair,Target:'  '},
+    {...pair,Replacement:''},{...pair,Replacement:3},{...pair,Path:'other.gd'},
+    {...pair,command:'anything'},{...pair,delete:true}]) {
+    assert.equal(check({...request,input:{...input,Edits:[pair,item]}}),null);
+  }
+  for(const patch of [{Edits:[]},{Edits:pair},{Edits:null},pair,{Replacement:'extra'},
+    {Path:'other.gd'},{paths:['other.gd']},{command:'anything'}])
+    assert.equal(check({...request,input:{...input,...patch}}),null);
+  for(const patch of [{acpKind:'delete'},{acpKind:'write'},{acpOnce:false},
+    {toolName:'shell'},{acpLocations:[file,'other.gd']}])
+    assert.equal(check({...request,...patch}),null);
+  assert.equal(check(request,gemini,[root]),null);
+  const ro=fixture(t,gemini,'read');
+  assert.equal(ro.check({...acp,input:{Path:'hero.gd',Edits}}),null);
+});
 test('owner controls filter tokens, show scope and revoke without exposing secrets',async()=>{
   const html=fs.readFileSync(new URL('../src/public/index.html',import.meta.url),'utf8');
   const js=fs.readFileSync(new URL('../src/public/assets/app.js',import.meta.url),'utf8');

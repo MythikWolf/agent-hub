@@ -42,6 +42,12 @@ export function existingSource(root, rel, { missingLeaf = false } = {}) {
   }
 }
 
+function validReplacement(pair) {
+  return pair && typeof pair === 'object' && !Array.isArray(pair) &&
+    Object.hasOwn(pair,'Target') && typeof pair.Target === 'string' && pair.Target.trim().length > 0 &&
+    Object.hasOwn(pair,'Replacement') && typeof pair.Replacement === 'string' && pair.Replacement.trim().length > 0;
+}
+
 // Reject ambiguous requests rather than inferring permission from a summary.
 function operation(worker, p) {
   const input = p.input;
@@ -70,15 +76,23 @@ function operation(worker, p) {
     if (!edit && ['shell','file_change','AskUserQuestion','ExitPlanMode'].includes(p.toolName)) return null;
     if (input.paths !== undefined && !Array.isArray(input.paths)) return null;
     paths = [...(input.paths || []), ...p.acpLocations];
-    // Antigravity ACP uses Path/Target/Replacement. Require a single,
-    // unambiguous format and check the raw path against all ACP locations.
+    // Antigravity sends either a single replacement or several pairs under
+    // one Path. No nested paths or extra actions may inherit that file grant.
     if (Object.hasOwn(input,'Path')) {
       fields = ['Path','paths'];
       paths.push(input.Path);
       if (edit) {
-        if (p.acpKind !== 'edit' || typeof input.Target !== 'string' || !input.Target ||
-            typeof input.Replacement !== 'string' || !input.Replacement.trim()) return null;
-        fields.push('Target','Replacement');
+        if (p.acpKind !== 'edit') return null;
+        if (Object.hasOwn(input,'Edits')) {
+          if (!Array.isArray(input.Edits) || !input.Edits.length) return null;
+          for (const pair of input.Edits) {
+            if (!validReplacement(pair) || Object.keys(pair).length !== 2) return null;
+          }
+          fields.push('Edits');
+        } else {
+          if (!validReplacement(input)) return null;
+          fields.push('Target','Replacement');
+        }
       }
     } else {
       fields = ['file_path','path','paths','offset','limit','start_line','end_line'];

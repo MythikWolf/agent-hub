@@ -9,11 +9,11 @@
     "id": "1494385945"
   },
   "websiteUrl": "https://github.com/MythikWolf/agent-hub/blob/main/docs/STUDIO.md",
-  "version": "4.2.0",
+  "version": "4.2.1",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/mythikwolf/agent-hub:4.2.0",
+      "identifier": "ghcr.io/mythikwolf/agent-hub:4.2.1",
       "transport": {
         "type": "stdio"
       },
