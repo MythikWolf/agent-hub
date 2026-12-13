@@ -86,8 +86,14 @@ export function buildCodexAppServerArgs(config, { disableMcp = [], hubMcp = null
   return args;
 }
 
+const studioReader = {
+  type: 'function', name: 'studio_read_file',
+  description: 'Read one existing text source assigned to this Studio card, using the exact project-relative path.',
+  inputSchema: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+};
+
 export class CodexAppServerSession extends EventEmitter {
-  constructor({ config, command, cwd, env, resumeSessionId = null, codexMcp = {}, systemPrompt = '', readOnlyDirs = [] }) {
+  constructor({ config, command, cwd, env, resumeSessionId = null, codexMcp = {}, systemPrompt = '', readOnlyDirs = [], readSource }) {
     super();
     this.persistent = true;
     this.config = config;
@@ -98,6 +104,7 @@ export class CodexAppServerSession extends EventEmitter {
     this.codexMcp = codexMcp;
     this.systemPrompt = systemPrompt || '';
     this.readOnlyDirs = readOnlyDirs || [];
+    this.readSource = readSource;
     this.child = null;
     this.exited = false;
     this.busy = false;
@@ -264,7 +271,7 @@ export class CodexAppServerSession extends EventEmitter {
       if (!this.initialized) {
         this.initInfo = await this.#request('initialize', {
           clientInfo: { name: 'agent-hub', title: 'Agent Hub', version: '1.0.0' },
-          capabilities: { experimentalApi: false },
+          capabilities: { experimentalApi: Boolean(this.readSource) },
         });
         this.#notify('initialized');
         this.initialized = true;
@@ -294,6 +301,7 @@ export class CodexAppServerSession extends EventEmitter {
             approvalPolicy,
             sandbox,
             developerInstructions: this.systemPrompt || null,
+            ...(this.readSource ? {dynamicTools: [studioReader]} : {}),
           });
         }
         this.sessionId = res?.thread?.id || this.sessionId;
@@ -480,6 +488,21 @@ export class CodexAppServerSession extends EventEmitter {
     const params = msg.params || {};
     const key = String(msg.id);
     switch (msg.method) {
+      case 'item/tool/call': {
+        const args = params.arguments;
+        let text = null;
+        if (this.readSource && this.busy && this.sessionId && this.activeTurnId &&
+            params.threadId === this.sessionId && params.turnId === this.activeTurnId &&
+            params.tool === studioReader.name && !params.namespace && args && typeof args.path === 'string' &&
+            Object.keys(args).length === 1) {
+          try { text = this.readSource(args.path); } catch { /* Return no file or host details on errors. */ }
+        }
+        const success = typeof text === 'string';
+        this.#write({ id: msg.id, result: {
+          success, contentItems: [{ type: 'inputText', text: success ? text : 'File unavailable for this Studio turn.' }],
+        } });
+        return;
+      }
       case 'item/commandExecution/requestApproval':
       case 'execCommandApproval': {
         const command = Array.isArray(params.command) ? params.command.join(' ') : String(params.command || '');

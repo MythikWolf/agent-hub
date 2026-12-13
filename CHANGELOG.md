@@ -4,6 +4,11 @@ All notable changes to Agent Hub are documented here.
 
 ## [Unreleased]
 
+## [4.2.3] - 2026-12-12
+
+- Fix Windows command startup when a standalone Codex worker inherits a desktop session's registered-core marker. Keep sandbox permissions and network restrictions in force.
+- Add a turn-scoped file reader for Codex app-server workers. Approved project files can be read without a shell command. Reviewers cannot use the reader.
+
 ## [4.2.2] - 2026-12-12
 
 - Recognize Gemini Neon whole-file updates to one existing, approved source when the ACP location matches and the worker requests an explicit overwrite. Mixed operations and unscoped writes still require review.

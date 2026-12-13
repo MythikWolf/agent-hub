@@ -1,6 +1,6 @@
 {
   "name": "agent-hub",
-  "version": "4.2.2",
+  "version": "4.2.3",
   "description": "Bring Gemini CLI into a local chat with Claude Code, Codex, Cursor and other coding tools. Hand off a task or ask for a second opinion.",
   "contextFileName": "GEMINI.md",
   "settings": [

@@ -46,11 +46,12 @@ async function fixture(t, handle = () => {}) {
   const events = new EventEmitter();
   const options = {
     dataDir, rootDir, port: 0, host: '127.0.0.1', bridgeEnabled: false,
-    runnerSessionFactory(kind, { config }) {
+    runnerSessionFactory(kind, { config, readSource }) {
       const session = new EventEmitter();
       session.start = async () => {};
       session.stop = async () => { session.stopped = true; };
       session.close = async () => {};
+      session.readSource = readSource;
       session.responses = [];
       session.respondPermission = (id, decision) => { session.responses.push({ id, ...decision }); return true; };
       session.interrupt = () => {
@@ -432,4 +433,31 @@ test('Studio remembers the selected check, keeps project notes current and serve
   }
   const cleared = await f.request('forget', { noteId: revised.memory[0].id });
   assert.equal(cleared.memory.length, 0);
+});
+
+test('Studio Codex worker reads only its assigned source during the live grant', async t => {
+  const f = await fixture(t);
+  const config = { id:'codex', provider:'codex', command:['node'], cwd:f.root, enabled:true, role:'test', approvalMode:'ask' };
+  if (f.runner.agents.has('codex')) f.runner.updateAgent('codex',config);
+  else f.runner.createAgent(config);
+  await f.request('card',{...card,worker:'codex'});
+  const wait = once(f.events,'start');
+  const {active} = await f.request('start',plan);
+  const [turn] = await wait;
+  const read = turn.session.readSource;
+  assert.equal(typeof read,'function');
+  assert.equal(read('counter.mjs'),'export const value = 0;\n');
+  for (const path of ['existing.txt','../counter.mjs',turn.file,'counter.test.mjs','',null])
+    assert.equal(read(path),null);
+  assert.equal(f.runner.pendingApprovals.size,0);
+  const session = f.hub.runtime.studio.sessions.get(channel);
+  assert.equal(session.run.entries[0].attempts[0].turns[0].grants.length,1);
+  fs.writeFileSync(turn.file,'const key = "sk-' + 'a'.repeat(28) + '";');
+  assert.match(read('counter.mjs'),/redacted/);
+  fs.writeFileSync(turn.file,'x'.repeat(512*1024+1));
+  assert.equal(read('counter.mjs'),null);
+  fs.writeFileSync(turn.file,'export const value = 0;\n');
+  await f.request('stop',{runId:active});
+  assert.equal(read('counter.mjs'),null);
+  await f.finish();
 });

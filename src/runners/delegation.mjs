@@ -53,7 +53,11 @@ function operation(worker, p) {
   const input = p.input;
   if (!input || typeof input !== 'object' || Array.isArray(input)) return null;
   let edit, fields, paths;
-  if (worker === 'codex') {
+  if (worker === 'codex' && p.toolName === 'studio_read_file') {
+    fields = ['file_path'];
+    edit = false;
+    paths = [input.file_path];
+  } else if (worker === 'codex') {
     if (p.toolName !== 'file_change' || !p.codexUpdatePath || input.grantRoot !== '' ||
         !input.itemId || p.toolUseId !== input.itemId || !Array.isArray(input.paths) ||
         input.paths.length !== 1 || input.paths[0] !== p.codexUpdatePath) return null;

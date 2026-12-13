@@ -2803,9 +2803,17 @@ export class RunnerManager {
     } else if (c.provider === 'antigravity') {
       plan.warnings.push('env sets USERPROFILE/HOME, so agy loads the MCP servers listed in that folder as they are');
     }
-    const env = buildChildEnv(extraEnv, this.baseEnv);
+    const env = buildChildEnv(extraEnv, this.baseEnv, { provider: c.provider });
+    const owner = st?.current;
+    let readSource;
+    if (c.provider === 'codex' && owner?.studio?.readSource) {
+      readSource = file => {
+        if (st.current !== owner || owner.effectiveCwd !== owner.studio.root) return null;
+        return owner.studio.readSource(owner, c, file, this.#effectiveReadOnlyDirs(c));
+      };
+    }
     if (this.sessionFactory) {
-      const s = this.sessionFactory(c.provider, { config: c, cwd, env, resumeSessionId: resumeId, systemPrompt, mcpConfigFile, channel });
+      const s = this.sessionFactory(c.provider, { config: c, cwd, env, resumeSessionId: resumeId, systemPrompt, mcpConfigFile, channel, readSource });
       if (s) return s;
     }
     if (c.provider === 'openai-compat') {
@@ -2833,7 +2841,7 @@ export class RunnerManager {
       if (c.transport === 'exec') {
         return new PerTurnSession({ kind: 'codex', config: c, command, cwd, env, resumeSessionId: resumeId, codexMcp, systemPrompt });
       }
-      return new CodexAppServerSession({ config: c, command, cwd, env, resumeSessionId: resumeId, codexMcp, systemPrompt, readOnlyDirs });
+      return new CodexAppServerSession({ config: c, command, cwd, env, resumeSessionId: resumeId, codexMcp, systemPrompt, readOnlyDirs, readSource });
     }
     if (c.provider === 'omp' || c.provider === 'acp') {
       return new AcpSession({

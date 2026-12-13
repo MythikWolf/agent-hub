@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { checkFileAccess, existingSource } from './runners/delegation.mjs';
 import { redactSecrets } from './runners/schema.mjs';
@@ -415,6 +416,20 @@ class StudioSession {
         } catch { return null; }
       },
     };
+    if (config.provider === 'codex' && config.transport !== 'exec' && !review && access.mode !== 'ask') {
+      turn.prompt += '\nUse studio_read_file with the project-relative paths listed above. Use the native patch tool for edits.';
+      turn.readSource = (ctx, cfg, file, readOnlyDirs) => {
+        if (typeof file !== 'string' || !card.files.includes(file)) return null;
+        const request = { toolName: 'studio_read_file', input: { file_path: file } };
+        if (!turn.permission(ctx, cfg, request, root, readOnlyDirs)) return null;
+        try {
+          const source = existingSource(root, file);
+          if (!source || fs.statSync(source).size > 512 * 1024) return null;
+          const text = fs.readFileSync(source, 'utf8');
+          return text.includes('\0') ? null : redactSecrets(text);
+        } catch { return null; }
+      };
+    }
     const { message } = this.runtime.postAndBroadcast({
       channel, sender: this.runtime.config.defaultHuman, wake: false,
       kind: 'status', body: 'Studio · ' + card.id + ' · ' + (review ? 'Review' : 'Implement') + ' · ' + card.title + ' · @' + agent,

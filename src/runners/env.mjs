@@ -73,7 +73,7 @@ export function isNestedInAgentHost(env = process.env) {
  * - strips host-session variables when nested inside another agent host
  * - applies `extra` (explicit values set by the runner, e.g. AGENT_HUB_* for the hub MCP bridge)
  */
-export function buildChildEnv(extra = {}, baseEnv = process.env, { platform = process.platform } = {}) {
+export function buildChildEnv(extra = {}, baseEnv = process.env, { platform = process.platform, provider } = {}) {
   const nested = isNestedInAgentHost(baseEnv);
   const caseInsensitive = platform === 'win32';
   const out = {};
@@ -96,6 +96,9 @@ export function buildChildEnv(extra = {}, baseEnv = process.env, { platform = pr
   };
   for (const [k, v] of Object.entries(baseEnv)) {
     if (v === undefined) continue;
+    // A standalone CLI cannot use the Desktop parent's registered runtime
+    // service. Keep the sandbox policy, package family and user profile intact.
+    if (caseInsensitive && provider === 'codex' && k.toUpperCase() === 'CODEX_WINDOWS_REGISTERED_CORE') continue;
     if (nested && HOST_SESSION_VAR_RE.test(k) && !KEEP_PROVIDER_VAR_RE.test(k)) continue;
     // The host's base URL points at the host's private proxy, not at the user's endpoint.
     if (nested && (caseInsensitive ? k.toLowerCase() === 'anthropic_base_url' : k === 'ANTHROPIC_BASE_URL')) continue;

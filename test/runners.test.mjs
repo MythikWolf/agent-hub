@@ -2684,3 +2684,15 @@ test('Phase 4E: Content-hash stamped claims detect file drift and auto-deny stal
     fs.rmSync(workDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 });
+
+test('Standalone Codex on Windows gets its own execution runtime without inheriting a desktop core', () => {
+  const env = { Codex_Windows_Registered_Core:'desktop', CODEX_HOME:'profile',
+    CODEX_WINDOWS_SANDBOX_PACKAGE_FAMILY:'family', CODEX_SANDBOX_NETWORK_DISABLED:'1', CODEX_PERMISSION_PROFILE:'policy' };
+  const clean = buildChildEnv({},env,{platform:'win32',provider:'codex'});
+  assert.equal(clean.Codex_Windows_Registered_Core, undefined);
+  assert.deepEqual({...clean, Codex_Windows_Registered_Core:'desktop'},env);
+  assert.deepEqual(buildChildEnv({},env,{platform:'linux',provider:'codex'}),env);
+  assert.deepEqual(buildChildEnv({},env,{platform:'win32',provider:'claude'}),env);
+  assert.equal(buildChildEnv({CODEX_WINDOWS_REGISTERED_CORE:'explicit'},env,
+    {platform:'win32',provider:'codex'}).CODEX_WINDOWS_REGISTERED_CORE,'explicit');
+});
