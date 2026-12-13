@@ -239,3 +239,20 @@ test('isolated Hub rejects API grants and passes a scoped assignment through the
     }
   } finally {await hub.close();}
 });
+test('Neon whole-file overwrites require an explicit existing single file and one-time edit rights', t => {
+  const {root,check}=fixture(t,gemini);
+  const file=path.join(root,'hero.gd').replaceAll('\\','/');
+  const input={Content:'extends Control\n'.repeat(3000),Overwrite:true,Path:file,paths:[file]};
+  const req={...acp,acpLocations:[file],input};
+  for (const acpKind of ['edit','write']) assert.equal(check({...req,acpKind})?.action,'edit');
+  for(const patch of [{Overwrite:false},{Overwrite:'true'},{Overwrite:undefined},{Content:' '},
+    {Content:[]},{Content:'\0'},{Target:'abc'}, {Edits:[]},{Replacement:'x'}, {command:'no'},
+    {Path:'other.gd'}, {paths:[file,'extra.gd']},{Path:'../hero.gd'}])
+    assert.equal(check({...req,input:{...input,...patch}}),null);
+  for (const patch of [{acpKind:'delete'},{acpKind:'read'},{acpOnce:false},{toolName:'shell'},
+    {acpLocations:['other.gd']},{acpLocations:[],input:{...input,paths:[]}}])
+    assert.equal(check({...req,...patch}),null);
+  assert.equal(check(req,gemini,[root]),null);
+  const ro=fixture(t,gemini,'read');
+  assert.equal(ro.check({...acp,input:{...input,Path:'hero.gd',paths:['hero.gd']}}),null);
+});

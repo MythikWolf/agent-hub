@@ -1133,3 +1133,20 @@ test('v3.2.1 Windows verbatim path stripping, isMainModule matching, and verbati
     assert.equal(health.version, VERSION);
   }
 });
+test('Large file approval inputs stay readable and oversized previews explicitly report truncation', t => {
+  const hub = new HubDB(':memory:');
+  t.after(() => hub.close());
+  const store = new RunnerStore(hub);
+  const input = {Content: 'extends Control\n'.repeat(3200), Overwrite: true, Path: 'panel.gd', paths: ['panel.gd']};
+  const base = {run_id:'fixture',agent_id:'gemini',tool_name:'file_change'};
+  const normal = store.createApproval({...base, id:'ordinary', input});
+  assert.deepEqual(normal.input,input);
+  const big = store.createApproval({...base, id:'long', input:{...input, Content: '"'.repeat(200000)}});
+  assert.equal(big.input.truncated,true);
+  assert.equal(big.input.Path,input.Path);
+  assert.ok(big.input.preview.length > 0 && JSON.stringify(big.input).length <= 131072);
+  const shell = store.createApproval({...base, id:'shell',tool_name:'shell',input:{command:'x'.repeat(30000)}});
+  assert.equal(shell.input.truncated,true);
+  assert.equal(shell.input.command,undefined);
+  assert.ok(JSON.stringify(shell.input).length <= 20000);
+});

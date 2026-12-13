@@ -1,7 +1,7 @@
 {
   "name": "agent-hub",
   "mcpName": "io.github.mythikwolf/agent-hub",
-  "version": "4.2.1",
+  "version": "4.2.2",
   "description": "Local studio for agent teams with project boards, persistent decisions, timed work sessions, Git checkpoints, automated checks and independent review.",
   "license": "MIT",
   "type": "module",

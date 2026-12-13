@@ -8,7 +8,7 @@ import { getPreset } from './presets.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..');
 export const PUBLIC_DIR = path.join(__dirname, 'public');
-export const VERSION = '4.2.1';
+export const VERSION = '4.2.2';
 
 export const SUPPORTED_SETUP_CLIENTS = [
   // Core (9)

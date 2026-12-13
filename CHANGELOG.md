@@ -4,6 +4,11 @@ All notable changes to Agent Hub are documented here.
 
 ## [Unreleased]
 
+## [4.2.2] - 2026-12-12
+
+- Recognize Gemini Neon whole-file updates to one existing, approved source when the ACP location matches and the worker requests an explicit overwrite. Mixed operations and unscoped writes still require review.
+- Preserve complete approval data for typical file changes. Large requests now display a labeled, bounded preview instead of an empty object.
+
 ## [4.2.1] - 2026-12-12
 
 - Studio and delegated turns now recognize Gemini Neon edits that group multiple replacements for one approved file. Each pair must contain only a nonblank target and replacement. Requests that mix formats, change paths, or lack a one-time approval option still require review.

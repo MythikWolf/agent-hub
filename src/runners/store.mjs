@@ -12,6 +12,18 @@ function parse(s, fallback) {
   }
 }
 
+// Keep complete JSON for ordinary file reviews. Slicing a serialized object
+// used to turn larger approval requests into an empty object on reload.
+function approvalInput(tool, input) {
+  const json = JSON.stringify(input || {});
+  const limit = tool === 'file_change' ? 131072 : 20000;
+  if (json.length <= limit) return json;
+  const summary = { truncated: true, originalLength: json.length };
+  if (tool === 'file_change' && typeof input.Path === 'string') summary.Path = input.Path.slice(0, 512);
+  // A preview is display-only. Never make it a partial command or an edit.
+  return JSON.stringify({ ...summary, preview: json.slice(0, 8000) });
+}
+
 export class RunnerStore {
   constructor(hubDb) {
     this.hub = hubDb;
@@ -495,7 +507,7 @@ export class RunnerStore {
         INSERT INTO runner_approvals (id, run_id, agent_id, instance_uid, reply_seq, tool_name, summary, input_json, reason, can_always, protected, status, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)
       `)
-      .run(id, run_id, agent_id, instance_uid, reply_seq ?? null, tool_name, summary || '', JSON.stringify(input || {}).slice(0, 20000), reason || '', can_always ? 1 : 0, protectedAction ? 1 : 0, nowIso());
+      .run(id, run_id, agent_id, instance_uid, reply_seq ?? null, tool_name, summary || '', approvalInput(tool_name, input), reason || '', can_always ? 1 : 0, protectedAction ? 1 : 0, nowIso());
     return this.getApproval(id);
   }
 

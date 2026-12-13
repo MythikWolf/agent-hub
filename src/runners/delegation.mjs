@@ -76,9 +76,16 @@ function operation(worker, p) {
     if (!edit && ['shell','file_change','AskUserQuestion','ExitPlanMode'].includes(p.toolName)) return null;
     if (input.paths !== undefined && !Array.isArray(input.paths)) return null;
     paths = [...(input.paths || []), ...p.acpLocations];
-    // Antigravity sends either a single replacement or several pairs under
-    // one Path. No nested paths or extra actions may inherit that file grant.
-    if (Object.hasOwn(input,'Path')) {
+    // A Neon whole-file update is explicit about overwriting an existing
+    // source. Require independent ACP location evidence and reject mixed formats.
+    if (Object.hasOwn(input,'Content')) {
+      if (!edit || input.Overwrite !== true || !Object.hasOwn(input,'Path') ||
+          typeof input.Content !== 'string' || !input.Content.trim() || input.Content.includes('\0') ||
+          !p.acpLocations.length) return null;
+      fields = ['Path','paths','Content','Overwrite'];
+      paths.push(input.Path);
+    } else if (Object.hasOwn(input,'Path')) {
+      // No nested paths or extra actions may inherit a replacement grant.
       fields = ['Path','paths'];
       paths.push(input.Path);
       if (edit) {

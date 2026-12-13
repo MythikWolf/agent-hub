@@ -870,7 +870,7 @@ function approvalHtml(a) {
       : `<p class="approval-hint">Type your answer below and press Submit.</p>`;
   } else {
     const input = JSON.stringify(a.input || {}, null, 2);
-    detail = `<details class="approval-input"><summary>Full input</summary><pre>${escHtml(input.slice(0, 6000))}</pre></details>`;
+    detail = `<details class="approval-input"><summary>${a.input?.truncated ? "Input preview (truncated)" : "Full input"}</summary><pre>${escHtml(input)}</pre></details>`;
   }
   const title = isPlan
     ? 'Approve this plan?'
